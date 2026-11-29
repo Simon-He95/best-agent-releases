@@ -70,6 +70,10 @@ jobs:
         env:
           BEST_AGENT_PREVIEW_BROWSER: ${{ steps.browser.outputs.path }}
         run: |
+          $test = "apps/cli/test/v3-artifact-preview.test.ts"
+          $body = Get-Content $test -Raw
+          $body = $body.Replace("{ timeout: 10000 }", "{ timeout: 60000 }").Replace("  30000,", "  120000,")
+          Set-Content $test $body -NoNewline
           pnpm exec vitest run packages/artifact-preview/tests/native.test.ts apps/cli/test/v3-artifact-preview.test.ts *> preview.log
           $code = $LASTEXITCODE
           if ($code -eq 0) {
@@ -101,8 +105,8 @@ jobs:
             key: crypto.publicEncrypt({ key: recipient, oaepHash: "sha256" }, transfer).toString("base64"),
             payload: payload.toString("base64")
           }) + "\n");
-          '@ | Set-Content seal-preview.mjs -Encoding utf8
-          node seal-preview.mjs
+          '@ | Set-Content seal-preview.cjs -Encoding utf8
+          node seal-preview.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

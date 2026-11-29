@@ -1,0 +1,112 @@
+name: Windows Chromium preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Exact private source commit
+        required: true
+        type: string
+      version:
+        description: Matching source package version
+        required: true
+        type: string
+      recipient_key:
+        description: RSA public key for the private test log
+        required: true
+        type: string
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Write isolated verification request
+        shell: bash
+        env:
+          REQUEST_SHA: ${{ inputs.source_sha }}
+          REQUEST_VERSION: ${{ inputs.version }}
+        run: node -e 'require("fs").writeFileSync("build-request.json", JSON.stringify({sourceRepository:"Simon-He95/best-agent",sourceSha:process.env.REQUEST_SHA,version:process.env.REQUEST_VERSION})+"\n")'
+      - name: Check out Windows source with a private-key ACL
+        run: node build.mjs checkout win32-x64
+        env:
+          SOURCE_SSH_KEY: ${{ secrets.SOURCE_SSH_KEY }}
+          BUILD_ENCRYPTION_KEY: ${{ secrets.BUILD_ENCRYPTION_KEY }}
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: source/.nvmrc
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
+        with:
+          arch: x64
+      - name: Install and build the exact source
+        working-directory: source
+        shell: pwsh
+        run: |
+          corepack enable
+          corepack install
+          pnpm install --frozen-lockfile
+          pnpm build
+      - name: Select an installed Chromium
+        id: browser
+        shell: pwsh
+        run: |
+          $paths = @(
+            "C:\Program Files\Google\Chrome\Application\chrome.exe",
+            "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+          )
+          $browser = $paths | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (!$browser) { throw "No installed Chromium browser was found." }
+          "path=$browser" >> $env:GITHUB_OUTPUT
+      - name: Run real Chromium preview tests
+        working-directory: source
+        shell: pwsh
+        env:
+          BEST_AGENT_PREVIEW_BROWSER: ${{ steps.browser.outputs.path }}
+        run: |
+          pnpm exec vitest run packages/artifact-preview/tests/native.test.ts apps/cli/test/v3-artifact-preview.test.ts *> preview.log
+          $code = $LASTEXITCODE
+          if ($code -eq 0) {
+            "Windows Chromium preview tests passed."
+          } else {
+            Get-Content preview.log | Select-Object -Last 40
+            exit $code
+          }
+      - name: Seal the preview log
+        if: always()
+        working-directory: source
+        shell: pwsh
+        env:
+          RECIPIENT_KEY: ${{ inputs.recipient_key }}
+        run: |
+          if (!(Test-Path preview.log)) { New-Item preview.log -ItemType File | Out-Null }
+          @'
+          const fs = require("node:fs");
+          const crypto = require("node:crypto");
+          const plaintext = fs.readFileSync("preview.log");
+          const recipient = crypto.createPublicKey(process.env.RECIPIENT_KEY);
+          const transfer = crypto.randomBytes(32);
+          const nonce = crypto.randomBytes(12);
+          const cipher = crypto.createCipheriv("aes-256-gcm", transfer, nonce);
+          const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+          const payload = Buffer.concat([nonce, cipher.getAuthTag(), encrypted]);
+          fs.writeFileSync("preview.log.json", JSON.stringify({
+            recipient: crypto.createHash("sha256").update(recipient.export({ type: "spki", format: "der" })).digest("hex"),
+            key: crypto.publicEncrypt({ key: recipient, oaepHash: "sha256" }, transfer).toString("base64"),
+            payload: payload.toString("base64")
+          }) + "\n");
+          '@ | Set-Content seal-preview.mjs -Encoding utf8
+          node seal-preview.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-chromium-preview
+          path: source/preview.log.json
+          retention-days: 1
+          if-no-files-found: error

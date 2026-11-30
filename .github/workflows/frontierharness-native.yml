@@ -161,8 +161,10 @@ jobs:
       - name: Resolve the native candidate
         run: |
           archive=$(find "$RUNNER_TEMP/frontier/native" -name '*.tar.gz' -type f -print -quit)
-          test -n "$archive"
+          proxy=$(find "$RUNNER_TEMP/frontier/native" -name 'loopback-proxy' -type f -print -quit)
+          test -n "$archive" && test -n "$proxy"
           echo "FH_NATIVE_ARCHIVE=$archive" >> "$GITHUB_ENV"
+          echo "FH_NATIVE_PROXY=$proxy" >> "$GITHUB_ENV"
           echo "FH_NATIVE_SHA256=$(sha256sum "$archive" | awk '{print $1}')" >> "$GITHUB_ENV"
       - name: Run the native headless candidate
         env:

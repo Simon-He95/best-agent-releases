@@ -31,9 +31,11 @@ class Candidate(BestAgent):
     async def install(self, environment):
         if native():
             archive = Path(os.environ["FH_NATIVE_ARCHIVE"])
-            if not archive.is_file():
-                raise RuntimeError("The native benchmark archive is missing")
+            proxy = Path(os.environ["FH_NATIVE_PROXY"])
+            if not archive.is_file() or not proxy.is_file():
+                raise RuntimeError("The native benchmark archive or loopback proxy is missing")
             await environment.upload_file(str(archive), "/tmp/best-agent-native.tar.gz")
+            await environment.upload_file(str(proxy), "/tmp/best-agent-loopback-proxy")
             await self.exec_as_root(environment, r"""set -eu
 rm -rf /opt/best-agent
 mkdir -p /opt/best-agent/native
@@ -41,6 +43,7 @@ tar -xzf /tmp/best-agent-native.tar.gz -C /opt/best-agent/native
 binary=$(find /opt/best-agent/native -type f -path '*/bin/best-agent' -print -quit)
 test -n "$binary"
 ln -sfn "$binary" /usr/local/bin/best-agent
+install -m 0755 /tmp/best-agent-loopback-proxy /opt/best-agent/bin/loopback-proxy
 best-agent --version
 """)
             return
@@ -73,8 +76,8 @@ printf "%d.%d.%d.%d\n" 0x${h:6:2} 0x${h:4:2} 0x${h:2:2} 0x${h:0:2}
     async def _upload_provider_config(self, environment, provider, model_id):
         if native():
             tag = self.logs_dir.parent.name
-            route = await self._native_route(environment)
-            self._base_url_override = f"http://{route}:{os.environ['FH_PORT']}/{tag}/v1"
+            self._native_gateway = await self._native_route(environment)
+            self._base_url_override = f"http://127.0.0.1:18080/{tag}/v1"
             config = {
                 "kind": "openai",
                 "model": model_id,
@@ -156,6 +159,9 @@ console.log(Array.from(Buffer.from(row[2],"hex")).reverse().join("."));
                 "set -e",
                 "mkdir -p /logs/agent/best-agent-runtime",
                 "cd " + shlex.quote(workspace),
+                f"/opt/best-agent/bin/loopback-proxy 127.0.0.1:18080 {self._native_gateway}:{os.environ['FH_PORT']} > /logs/agent/loopback-proxy.log 2>&1 &",
+                "proxy=$!",
+                "trap 'kill $proxy 2>/dev/null || true' EXIT",
                 'export BEST_AGENT_PROVIDER_CONFIG="' + PROVIDER_CONFIG_PATH + '"',
                 'export BEST_AGENT_STORAGE_ROOT="/logs/agent/best-agent-runtime"',
                 'export NO_COLOR="1"',
@@ -165,6 +171,7 @@ console.log(Array.from(Buffer.from(row[2],"hex")).reverse().join("."));
                 + " ".join(shlex.quote(flag) for flag in flags)
                 + " > /logs/agent/best-agent-stdout.txt 2> /logs/agent/best-agent-stderr.txt",
                 "status=$?",
+                "kill $proxy 2>/dev/null || true",
                 "set -e",
                 'printf \'{"exitCode":%s}\\n\' "$status" > /logs/agent/best-agent-process-receipt.json',
                 'exit "$status"',

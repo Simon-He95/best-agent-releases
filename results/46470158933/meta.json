@@ -1,0 +1,11 @@
+{
+  "label": "native-smoke-log-summary-3",
+  "profiles": [
+    "short"
+  ],
+  "repository": "Simon-He95/best-agent-releases",
+  "run_id": "46470158933",
+  "run_url": "https://github.com/Simon-He95/best-agent-releases/actions/runs/46470158933",
+  "source_sha": "d678454ce1568a73cc6c9ce3c5ff1b8bfd4204b0",
+  "workflow_ref": "Simon-He95/best-agent-releases/.github/workflows/frontierharness-native.yml@refs/heads/codex/fh-native-headless"
+}

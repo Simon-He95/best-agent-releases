@@ -162,7 +162,8 @@ console.log(Array.from(Buffer.from(row[2],"hex")).reverse().join("."));
                 'export CI="1"',
                 "set +e",
                 "/opt/best-agent/bin/best-agent run "
-                + " ".join(shlex.quote(flag) for flag in flags),
+                + " ".join(shlex.quote(flag) for flag in flags)
+                + " > /logs/agent/best-agent-stdout.txt 2> /logs/agent/best-agent-stderr.txt",
                 "status=$?",
                 "set -e",
                 'printf \'{"exitCode":%s}\\n\' "$status" > /logs/agent/best-agent-process-receipt.json',

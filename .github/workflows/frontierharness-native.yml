@@ -1,0 +1,231 @@
+name: FrontierHarness v1.1 native headless board
+run-name: FrontierHarness v1.1 native / ${{ inputs.label }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Exact private source commit
+        required: true
+        type: string
+      recipient_key:
+        description: Public age key for encrypted diagnostics
+        required: true
+        type: string
+      tasks:
+        description: Comma-separated subset of cohort57; empty means the selected scope
+        required: false
+        type: string
+        default: ""
+      scope:
+        description: Task scope, pilot or board
+        required: false
+        type: string
+        default: board
+      label:
+        description: Unique run label
+        required: false
+        type: string
+        default: native-board
+      max_parallel:
+        description: Task jobs to run at once
+        required: false
+        type: string
+        default: "8"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: frontierharness-native-${{ inputs.source_sha }}-${{ inputs.label }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - id: plan
+        name: Plan the native task board
+        env:
+          FH_TASKS: ${{ inputs.tasks }}
+          FH_SCOPE: ${{ inputs.scope }}
+          FH_FIRST: short
+          FH_SECOND: none
+          FH_REVERSE_ORDER: "false"
+        run: python3 scripts/frontierharness/plan-pairs.py
+
+  build:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Simon-He95/best-agent
+          ref: ${{ inputs.source_sha }}
+          ssh-key: ${{ secrets.SOURCE_SSH_KEY }}
+          persist-credentials: false
+          path: source
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: source/.nvmrc
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: 1.98.1-x86_64-unknown-linux-gnu
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29
+        with:
+          version: "0.17.1"
+          use-cache: false
+      - name: Install encrypted-diagnostic tooling
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq age
+      - name: Build the pinned native Linux candidate
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          FH_ROOT: ${{ runner.temp }}/frontier
+        run: |
+          set -o pipefail
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_SHA"
+          bash scripts/frontierharness/build-native.sh 2>&1 | tee "$FH_ROOT/native-build.log"
+          ls -l "$FH_ROOT/native"
+      - name: Encrypt build diagnostics
+        if: failure()
+        env:
+          RECIPIENT_KEY: ${{ inputs.recipient_key }}
+        run: age --encrypt --recipient "$RECIPIENT_KEY" -o "$RUNNER_TEMP/frontier/native-build.log.age" "$RUNNER_TEMP/frontier/native-build.log" 2>/dev/null || true
+      - name: Preserve encrypted build diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: native-build-diagnostics
+          path: ${{ runner.temp }}/frontier/native-build.log.age
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Preserve the native candidate
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: native-candidate
+          path: ${{ runner.temp }}/frontier/native
+          retention-days: 14
+          if-no-files-found: error
+
+  benchmark:
+    name: native / ${{ matrix.task }}
+    needs: [plan, build]
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(inputs.max_parallel) }}
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Simon-He95/best-agent
+          ref: ${{ inputs.source_sha }}
+          ssh-key: ${{ secrets.SOURCE_SSH_KEY }}
+          persist-credentials: false
+          path: source
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: source/.nvmrc
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: native-candidate
+          path: ${{ runner.temp }}/frontier/native
+      - name: Install benchmark dependencies
+        run: |
+          mkdir -p "$RUNNER_TEMP/frontier/raw" "$RUNNER_TEMP/frontier/report"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq age clang
+          python3 -m venv "$RUNNER_TEMP/frontier/venv"
+          "$RUNNER_TEMP/frontier/venv/bin/pip" install 'harbor==0.14.0'
+          corepack enable
+      - name: Resolve the native candidate
+        run: |
+          archive=$(find "$RUNNER_TEMP/frontier/native" -name '*.tar.gz' -type f -print -quit)
+          test -n "$archive"
+          echo "FH_NATIVE_ARCHIVE=$archive" >> "$GITHUB_ENV"
+          echo "FH_NATIVE_SHA256=$(sha256sum "$archive" | awk '{print $1}')" >> "$GITHUB_ENV"
+      - name: Run the native headless candidate
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          FH_DIM_OAUTH_SESSION: ${{ secrets.FH_DIM_OAUTH_SESSION }}
+          FH_PROFILE: short
+          FH_TASKS: ${{ matrix.task }}
+          FH_RUNTIME: native
+          FH_ROOT: ${{ runner.temp }}/frontier-native
+        run: |
+          mkdir -p "$FH_ROOT/raw" "$FH_ROOT/report"
+          ln -s "$RUNNER_TEMP/frontier/venv" "$FH_ROOT/venv"
+          node scripts/frontierharness/prepare-profile.mjs >"$FH_ROOT/raw/profile.log" 2>&1
+          bash scripts/frontierharness/run.sh
+      - name: Preserve the task score
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: score-short-${{ matrix.task }}
+          path: |
+            ${{ runner.temp }}/frontier-native/report/profile.json
+            ${{ runner.temp }}/frontier-native/report/summary.json
+            ${{ runner.temp }}/frontier-native/report/tasks.csv
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Encrypt raw diagnostics
+        if: always()
+        env:
+          RECIPIENT_KEY: ${{ inputs.recipient_key }}
+          FH_ROOT: ${{ runner.temp }}/frontier-native
+        run: tar -C "$FH_ROOT" -czf - raw | age --encrypt --recipient "$RECIPIENT_KEY" -o "$FH_ROOT/report/diagnostics.tar.gz.age"
+      - name: Preserve encrypted diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: diagnostics-short-${{ matrix.task }}
+          path: ${{ runner.temp }}/frontier-native/report/diagnostics.tar.gz.age
+          retention-days: 14
+          if-no-files-found: error
+
+  publish:
+    name: publish / native scores to bench-results
+    needs: benchmark
+    if: always() && needs.benchmark.result != 'cancelled'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Download the task scores
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: score-*
+          path: ${{ runner.temp }}/scores
+      - name: Commit the task scores to the bench-results branch
+        env:
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          LABEL: ${{ inputs.label }}
+          FIRST: short
+          SECOND: none
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+          REPO: ${{ github.repository }}
+          PUSH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/frontierharness/publish-results.sh

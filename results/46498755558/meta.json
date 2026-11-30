@@ -1,0 +1,11 @@
+{
+  "label": "native-board-parser-1201",
+  "profiles": [
+    "short"
+  ],
+  "repository": "Simon-He95/best-agent-releases",
+  "run_id": "46498755558",
+  "run_url": "https://github.com/Simon-He95/best-agent-releases/actions/runs/46498755558",
+  "source_sha": "6913ea011079ea7a0cc73c7dce8289dfc1cd8c61",
+  "workflow_ref": "Simon-He95/best-agent-releases/.github/workflows/frontierharness-native.yml@refs/heads/codex/fh-native-headless"
+}

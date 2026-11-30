@@ -29,6 +29,7 @@ def seconds(stage):
     return (end - start).total_seconds()
 
 
+expected_tool_count = profile.get("tool_count", 31)
 rows = []
 for path in sorted((root / "raw/jobs").glob("*/*/result.json")):
     result = json.loads(path.read_text())
@@ -38,7 +39,7 @@ for path in sorted((root / "raw/jobs").glob("*/*/result.json")):
     if requests:
         first = requests[0]
         assert first["model"] == "deepseek-v4.1-flash"
-        assert first["tool_count"] == 31 and first["deadline"] is False
+        assert first["tool_count"] == expected_tool_count and first["deadline"] is False
         expected_effort = declared[arm]["effort"]
         assert first["forwarded_effort"] == expected_effort, (arm, first["forwarded_effort"])
         assert first["output_cap"] == profile["output_cap"], (arm, first["output_cap"])
@@ -106,7 +107,7 @@ for path in sorted((root / "raw/jobs").glob("*/*/result.json")):
             v["request_time_ms"] > cutoff_ms for v in requests
         ) if cutoff_ms is not None else 0,
         "compact_requests_with_original_tools": sum(
-            bool(v.get("compact_context")) and v.get("request_tool_count") == 31
+            bool(v.get("compact_context")) and v.get("request_tool_count") == expected_tool_count
             and v.get("request_tool_digest") == requests[0]["tool_digest"]
             for v in requests
         ) if requests else 0,

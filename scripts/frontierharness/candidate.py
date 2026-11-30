@@ -1,15 +1,18 @@
 import asyncio
 import json
 import os
+import shlex
+import tempfile
 from pathlib import Path
 
-from benchmarks.frontierharness.agents.best_agent import BestAgent
+from benchmarks.frontierharness.agents.best_agent import BestAgent, PROVIDER_CONFIG_PATH
 
-# One bundle serves every arm, so an arm selects its behavior through the environment its runner
-# wrapper exports. arms.json is the single declaration: the cap an arm declares there is also what
+# One bundle serves every arm, so an arm selects its behavior through the environment its wrapper
+# exports. arms.json is the single declaration: the cap an arm declares there is also what
 # report.py expects to see in the ledger.
 ARMS = json.loads(Path(__file__).with_name("arms.json").read_text())
 DEFAULT_OUTPUT_CAP = ARMS["short"]["output_cap"]
+NATIVE_TOOLS = ("subagent", "code-mode", "current_time", "todowrite")
 
 
 def arm_environment(profile):
@@ -20,16 +23,27 @@ def arm_environment(profile):
     return "".join(f"{key}={value} " for key, value in sorted(env.items()))
 
 
-class Candidate(BestAgent):
-    async def run(self, instruction, environment, context):
-        try:
-            await super().run(instruction, environment, context)
-        except asyncio.CancelledError:
-            tag = self.logs_dir.parent.name
-            (Path(os.environ["FH_AB_DIR"]) / "cutoff" / tag).touch()
-            raise
+def native() -> bool:
+    return os.environ.get("FH_RUNTIME") == "native"
 
+
+class Candidate(BestAgent):
     async def install(self, environment):
+        if native():
+            archive = Path(os.environ["FH_NATIVE_ARCHIVE"])
+            if not archive.is_file():
+                raise RuntimeError("The native benchmark archive is missing")
+            await environment.upload_file(str(archive), "/tmp/best-agent-native.tar.gz")
+            await self.exec_as_root(environment, r"""set -eu
+rm -rf /opt/best-agent
+mkdir -p /opt/best-agent/native
+tar -xzf /tmp/best-agent-native.tar.gz -C /opt/best-agent/native
+binary=$(find /opt/best-agent/native -type f -path '*/bin/best-agent' -print -quit)
+test -n "$binary"
+ln -sfn "$binary" /usr/local/bin/best-agent
+best-agent --version
+""")
+            return
         arm_env = arm_environment(os.environ["FH_PROFILE"])
         if arm_env:
             arm_env = "env " + arm_env
@@ -48,7 +62,45 @@ chmod 0755 /usr/local/bin/best-agent
 best-agent --version
 """)
 
+    async def _native_route(self, environment):
+        route = await self.exec_as_agent(environment, r"""bash -c '
+h=$(awk '"'"'$2 == "00000000" { print $3; exit }'"'"' /proc/net/route)
+test ${#h} -eq 8
+printf "%d.%d.%d.%d\n" 0x${h:6:2} 0x${h:4:2} 0x${h:2:2} 0x${h:0:2}
+'""")
+        return route.stdout.strip()
+
     async def _upload_provider_config(self, environment, provider, model_id):
+        if native():
+            tag = self.logs_dir.parent.name
+            route = await self._native_route(environment)
+            self._base_url_override = f"http://{route}:{os.environ['FH_PORT']}/{tag}/v1"
+            config = {
+                "kind": "openai",
+                "model": model_id,
+                "baseURL": self._base_url_override,
+                "apiKey": self._resolve_api_key(provider),
+                "compatibilityMode": "compatible",
+                "reasoningEffort": self._effort,
+                "maxOutputTokens": ARMS[os.environ["FH_PROFILE"]]["output_cap"],
+            }
+            handle = tempfile.NamedTemporaryFile(
+                "w", suffix=".json", prefix="best-agent-provider-", delete=False
+            )
+            try:
+                json.dump(config, handle)
+                handle.close()
+                await environment.upload_file(handle.name, PROVIDER_CONFIG_PATH)
+            finally:
+                Path(handle.name).unlink(missing_ok=True)
+            await self.exec_as_root(
+                environment,
+                command=(
+                    f'chown "$(stat -c %u:%g "$(pwd)")" {PROVIDER_CONFIG_PATH}; '
+                    f"chmod 600 {PROVIDER_CONFIG_PATH}"
+                ),
+            )
+            return
         route = await self.exec_as_agent(environment, r"""/opt/best-agent/bin/node -e '
 const fs=require("node:fs");
 const row=fs.readFileSync("/proc/net/route","utf8").split("\n")
@@ -60,18 +112,84 @@ console.log(Array.from(Buffer.from(row[2],"hex")).reverse().join("."));
         self._base_url_override = f"http://{route.stdout.strip()}:{os.environ['FH_PORT']}/{tag}/v1"
         return await super()._upload_provider_config(environment, provider, model_id)
 
+    async def run(self, instruction, environment, context):
+        if not native():
+            try:
+                await super().run(instruction, environment, context)
+            except asyncio.CancelledError:
+                tag = self.logs_dir.parent.name
+                (Path(os.environ["FH_AB_DIR"]) / "cutoff" / tag).touch()
+                raise
+            return
+        try:
+            await self._run_native(self.render_instruction(instruction), environment, context)
+        except asyncio.CancelledError:
+            tag = self.logs_dir.parent.name
+            (Path(os.environ["FH_AB_DIR"]) / "cutoff" / tag).touch()
+            raise
+
+    async def _run_native(self, instruction, environment, context) -> None:
+        provider, model_id = self._split_model_name()
+        await self._upload_provider_config(environment, provider, model_id)
+        workspace = (await self.exec_as_agent(environment, command="pwd")).stdout.strip()
+        flags = [
+            "--workspace", workspace,
+            "--workspace-backend", "plain",
+            "--workspace-authorization", "unrestricted",
+            "--command-policy", "path",
+            "--process-isolation", "host",
+            "--workspace-grant", "read",
+            "--workspace-grant", "write",
+            "--workspace-grant", "exec",
+            "--exec-shell", "/bin/sh",
+            "--process-close-policy", "release",
+            "--attempt-evidence", "/logs/agent/best-agent-evidence.jsonl",
+            "--new", "/logs/agent/best-agent-runtime",
+        ]
+        for tool in NATIVE_TOOLS:
+            flags.extend(("--tool", tool))
+        if not self._base_instructions:
+            flags.append("--no-base-instructions")
+        flags.append(instruction)
+        command = "\n".join(
+            [
+                "set -e",
+                "mkdir -p /logs/agent/best-agent-runtime",
+                "cd " + shlex.quote(workspace),
+                'export BEST_AGENT_PROVIDER_CONFIG="' + PROVIDER_CONFIG_PATH + '"',
+                'export BEST_AGENT_STORAGE_ROOT="/logs/agent/best-agent-runtime"',
+                'export NO_COLOR="1"',
+                'export CI="1"',
+                "set +e",
+                "/opt/best-agent/bin/best-agent run "
+                + " ".join(shlex.quote(flag) for flag in flags),
+                "status=$?",
+                "set -e",
+                'printf \'{"exitCode":%s}\\n\' "$status" > /logs/agent/best-agent-process-receipt.json',
+                'exit "$status"',
+            ]
+        )
+        await self.exec_as_agent(environment, command=command)
+
     def populate_context_post_run(self, context):
-        ledger=Path(os.environ["FH_AB_DIR"])/"transport.jsonl"
-        tag=self.logs_dir.parent.name
-        usage=[]
+        ledger = Path(os.environ["FH_AB_DIR"]) / "transport.jsonl"
+        tag = self.logs_dir.parent.name
+        usage = []
         if ledger.is_file():
             with ledger.open() as f:
                 for line in f:
-                    try: row=json.loads(line)
-                    except json.JSONDecodeError: continue
-                    if row.get("tag")==tag and row.get("phase")=="finish" and row.get("usage"):
+                    try:
+                        row = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if row.get("tag") == tag and row.get("phase") == "finish" and row.get("usage"):
                         usage.append(row["usage"])
         if usage:
-            context.n_input_tokens=sum(x.get("prompt_tokens",0) for x in usage)
-            context.n_cache_tokens=sum((x.get("prompt_tokens_details") or {}).get("cached_tokens", x.get("prompt_cache_hit_tokens",0)) for x in usage)
-            context.n_output_tokens=sum(x.get("completion_tokens",0) for x in usage)
+            context.n_input_tokens = sum(x.get("prompt_tokens", 0) for x in usage)
+            context.n_cache_tokens = sum(
+                (x.get("prompt_tokens_details") or {}).get(
+                    "cached_tokens", x.get("prompt_cache_hit_tokens", 0)
+                )
+                for x in usage
+            )
+            context.n_output_tokens = sum(x.get("completion_tokens", 0) for x in usage)

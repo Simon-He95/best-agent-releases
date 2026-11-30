@@ -161,7 +161,7 @@ console.log(Array.from(Buffer.from(row[2],"hex")).reverse().join("."));
                 'export NO_COLOR="1"',
                 'export CI="1"',
                 "set +e",
-                "/opt/best-agent/bin/best-agent run "
+                "/usr/local/bin/best-agent run "
                 + " ".join(shlex.quote(flag) for flag in flags)
                 + " > /logs/agent/best-agent-stdout.txt 2> /logs/agent/best-agent-stderr.txt",
                 "status=$?",

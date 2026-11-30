@@ -43,6 +43,7 @@ tar -xzf /tmp/best-agent-native.tar.gz -C /opt/best-agent/native
 binary=$(find /opt/best-agent/native -type f -path '*/bin/best-agent' -print -quit)
 test -n "$binary"
 ln -sfn "$binary" /usr/local/bin/best-agent
+mkdir -p /opt/best-agent/bin
 install -m 0755 /tmp/best-agent-loopback-proxy /opt/best-agent/bin/loopback-proxy
 best-agent --version
 """)

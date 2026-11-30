@@ -2,7 +2,6 @@ import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { request as requestHttps } from "node:https";
-import { pathToFileURL } from "node:url";
 import { join } from "node:path";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,8 +25,15 @@ let ordinal=0;
 const firstTags=new Set();
 const digest=x=>createHash("sha256").update(JSON.stringify(x)).digest("hex");
 if (!repo || !marker) throw new Error("Set FH_REPO and FH_OAUTH_REPRO_PROXY_KEY.");
-const fromRepo = (path) => import(pathToFileURL(repo + "/" + path).href);
-const { projectDimOAuthTransportHeaders } = await fromRepo("packages/model-binding-ai-sdk/dist/index.js");
+// The native benchmark does not build the TypeScript package tree. This is the exact
+// closed transport-header projection the provider binding applies, with no control behavior.
+const projectDimOAuthTransportHeaders = (source) => {
+  const headers = new Headers(source);
+  const version = process.env.BEST_AGENT_VERSION?.trim() || "dev";
+  headers.set("User-Agent", `DimAgent/${version}`);
+  headers.set("X-Title", "DimCode");
+  return headers;
+};
 const session = JSON.parse(process.env.FH_DIM_OAUTH_SESSION ?? "{}");
 if (!session.access || !session.baseUrl || !(session.expires > Date.now() + 7 * 3600000)) {
   throw new Error("OAuth access session is missing or expires before the CI budget");

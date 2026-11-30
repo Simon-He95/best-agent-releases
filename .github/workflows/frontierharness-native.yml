@@ -95,6 +95,7 @@ jobs:
           FH_ROOT: ${{ runner.temp }}/frontier
         run: |
           set -o pipefail
+          mkdir -p "$FH_ROOT"
           test "$(git -C source rev-parse HEAD)" = "$SOURCE_SHA"
           bash scripts/frontierharness/build-native.sh 2>&1 | tee "$FH_ROOT/native-build.log"
           ls -l "$FH_ROOT/native"

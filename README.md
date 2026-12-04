@@ -11,7 +11,173 @@ This repository contains distribution tooling and final artifacts. Application s
 
 `native-read-helper.yml` is a manual, verification-only six-platform build. Supply an exact private `source_sha` and matching CLI `version`. It writes requests only inside each runner checkout, leaves the tracked public build request unchanged, uses the exact private candidate's build driver with encrypted diagnostics, and keeps the resulting Release draft. It never invokes npm publication or the normal distribution publication step. POSIX runners additionally assert native helper execution, source errors and permission denial in the installed standalone CLI; Windows retains its unsupported sandbox filesystem behavior. A successful verification is evidence for the private integration, not a product default switch.
 
-For a full release, run `pnpm release:tui [version]` from the private source repository's clean `main` checkout. Omitting the version opens the bumpp version selector using the current remote-synchronized CLI version; choosing a version continues the release and cancelling stops it. The selector does not modify files. It fast-forwards main, commits the CLI version, calls `distribute:cli`, waits for the exact six-platform build, then dispatches this repository's existing `publish.yml` and waits until npm versions pass visibility, integrity and channel checks. Prerelease versions use `beta`; stable versions use `latest`. Use `pnpm release:tui [version] --dry-run` to print the plan without changing the version, committing, pushing or dispatching any workflow. Keep the command running between phases. It requires authenticated GitHub CLI 2.92+ and the existing seven trusted publisher connections, with no local npm login or token. A failed step stops the chain. After interruption, let an already-running CI finish before retrying. When main still points at the same release commit, rerunning with the same explicit version reuses an accepted Release without another version bump or native rebuild; if main has advanced, recover the original Release through `publish.yml` rather than reusing its npm version for different source.
+Select `artifact=rust` to verify the OpenTUI archive on the same six matching hosts. This job
+checks the exact private source commit and CLI version, builds the locked OpenTUI source, runs
+the bundled installer with Node absent from its PATH, checks the executable and alias, and replays
+workspace reads, directory listing, literal search, file metadata,
+missing paths and history restart. On Windows the fixture also checks directory creation, file and empty directory
+removal, receipt-checked file writes, exact text edits, committed workspace manifests and foreground `exec`.
+Linux and macOS
+use a PTY to check late Markdown references, Shell before provider setup, and delivery of a
+conversation Shell report with the next human message. Windows checks these interactions in
+ConPTY and observes native exit before closing the terminal. Both Windows runners exercise the
+shared workspace text contracts. The workflow stores each archive and its verification record
+as encrypted Actions artifacts after the runner passes those checks.
+
+Each matching host also builds an optional CPU Light OCR archive. The builder fetches the
+pinned model and platform PDFium packages, builds the pinned native bridge, and embeds the
+optional archive and manifest digests in the Rust executable. The CLI installer archive and
+the OCR archive stay separate. A runtime check recognizes a real PNG and a scanned PDF. A
+terminal replay verifies install, enable, extract, uninstall, and resume on the packaged
+binary using PTY on POSIX and ConPTY on Windows.
+Cargo builds the Rust OpenTUI binding from the source checkout and fetches the pinned native ABI
+and `stream-markdown-rs` from their public repositories.
+For Rust logs, use `native-diagnostics.yml` with the verification `run_id`, the selected filenames
+such as `rust-win32-arm64.log.enc`, and a recipient RSA public key.
+
+Once the six-platform Rust verification succeeds, use the authenticated GitHub CLI from the
+private source checkout to retrieve the exact candidate archives. Set `run_id` to the
+verification run ID and `source_sha` to the full verified source commit.
+
+```sh
+node scripts/public-distribution/fetch-rust-archives.mjs \
+  --run "$run_id" --source "$source_sha" --output ./rust-candidate --require-ocr
+```
+
+The command holds a temporary recipient key in memory and verifies all six source, target and
+archive hashes before writing the output directory. It writes the archives, their SHA-256 files
+and one acceptance record with the installed payload sizes and Node-free installer checks.
+The `SHA256SUMS` file covers the six CLI archives, the acceptance record, and any optional
+archives at their paths under `optional/`. Run `shasum -a 256 -c SHA256SUMS` from the output
+directory to verify the staged tree.
+Optional archives are written under `optional/<target>/` with separate checksums. To install
+Light OCR, place the matching optional archive next to the installed Rust executable and use
+`/plugins`. Omit `--require-ocr` when retrieving older standalone CLI-only verification runs.
+The verification workflow uses one-day artifact retention.
+
+The verified Rust archives can also form a local npm candidate.
+
+```sh
+python3 scripts/public-distribution/stage-rust-npm.py \
+  --archives ./rust-candidate --source "$source_sha" --output ./rust-npm-candidate
+```
+
+This writes seven npm tarballs, `native-npm-acceptance.json`, and `SHA256SUMS`. Each
+platform tarball carries its verified native executable and notices. Installing
+the root package with npm runs a postinstall script that checks the selected
+executable and links it into the launch path. Filesystems without hard links use
+a copy. Both `best-agent` and `b8` launch the linked executable directly after
+installation. On npm versions that restrict lifecycle scripts, permit the
+root package's postinstall using npm's `--allow-scripts=@best-agent/cli` option
+for a registry install. For a local tarball, npm matches the resolved `file:`
+source. The replay command below authorizes only that verified file.
+The local candidate does not change the active release workflow.
+
+Before promoting existing npm tarballs, the same tool preflights them against
+the original verified archives and the reviewed launcher.
+
+```sh
+python3 scripts/public-distribution/stage-rust-npm.py \
+  --archives ./rust-candidate --source "$source_sha" --verify ./rust-npm-candidate
+```
+
+This checks the source receipt, the exact seven npm manifests, the archive
+payloads and notices, the launcher files, and the executable modes. The verifier
+reads the candidate in place and does not run package scripts.
+
+The release command can preflight the same local candidate from any checkout.
+
+```sh
+pnpm release:tui 0.0.30 --dry-run \
+  --rust-archives ./rust-candidate --rust-npm ./rust-npm-candidate --source "$source_sha"
+```
+
+Pass the exact version and 40-character source SHA from the producer receipt.
+This mode verifies the local files without contacting GitHub or npm.
+
+To replay a preflighted npm candidate on macOS or Windows, pass the absolute path to the
+`npm-cli.js` for the Node installation and an unused output directory. The
+terminal fixture requires the pinned dependencies from
+`scripts/tests/install-standalone-pty-driver.mjs`.
+
+```sh
+node scripts/public-distribution/replay-rust-npm.mjs \
+  --candidate ./rust-npm-candidate --npm-cli "$npm_cli" --output ./rust-npm-replay
+```
+
+Use npm 12.1 or newer for the Windows replay. Earlier versions cannot match
+Windows tarball paths in the strict script allowlist.
+[npm CLI fix](https://github.com/npm/cli/pull/9914)
+
+The replay installs the matching local tarballs with npm offline in a fresh
+prefix, verifies the installed executable digest, and exercises both aliases
+with Node absent from PATH. Windows checks cmd.exe and PowerShell before
+running the digest-matched executable in ConPTY. The terminal fixture covers
+late references, Shell, and paste preview.
+
+A retained Rust build can be replayed on Windows ARM64 and x64 through
+`native-read-helper.yml`. Use the exact verifier commit, original successful
+run ID and producer commit, and the producer's version.
+
+```sh
+gh workflow run native-read-helper.yml --repo Simon-He95/best-agent-releases --ref main \
+  -f artifact=rust -f source_sha="$verifier_sha" -f version="$version" \
+  -f producer_run_id="$run_id" -f producer_source_sha="$source_sha"
+```
+
+This route stages the packages on Linux, transfers the Windows candidate
+as encrypted artifacts and runs only the two Windows jobs. The jobs use
+pinned npm 12.2.3 for installation and reuse the producer binaries. Use `native-diagnostics.yml` with the
+replay run ID and the matching `rust-npm-win32-*.log.enc` or
+`rust-npm-win32-*.receipt.enc` filenames for private evidence.
+
+The Linux GNU 0.0.30 candidate binaries both require glibc 2.39. The six-platform
+verification uses Ubuntu 24.04 for Linux.
+
+### Rust release bundle
+
+Prepare the local GitHub Release asset set from the verified archives, npm
+candidate, and Windows receipts from the same npm replay run. Use the decrypted
+`rust-npm-win32-arm64.receipt` and `rust-npm-win32-x64.receipt` from the
+encrypted diagnostic export. Use the receipt format that includes the replay
+run ID and npm package digests.
+
+```sh
+node scripts/public-distribution/prepare-rust-release.mjs \
+  --archives ./rust-candidate --npm ./rust-npm-candidate --replays ./windows-receipts \
+  --replay-run "$npm_replay_run" --source "$source_sha" --output ./rust-release
+```
+
+The command validates copies of the inputs, then writes `assets/` and
+`rust-release-request.json` in one operation. The asset set contains six CLI
+archives, their checksum sidecars, seven npm packages, three acceptance files,
+and `SHA256SUMS`. The public replay receipt contains terminal outcomes and
+hashes. The encrypted diagnostic export retains the raw logs.
+
+The publisher defaults to `runtime=rust` and selects the Rust request from the
+tagged distribution commit. It checks the six-platform producer run, both Windows npm
+jobs, and the staged package digests before registry access. The workflow
+defaults to dry-run. The existing SEA release path uses the same package order
+and registry integrity checks.
+
+Public CLI release defaults to the Rust bundle. Preview promotion with the exact producer version.
+
+```sh
+pnpm release:tui "$version" --rust-bundle ./rust-release --dry-run
+```
+
+The preview checks the local assets, the producer and replay runs, any
+existing GitHub Release, and the npm version and integrity. Live promotion
+requires a clean private `main` checkout at the bundle's exact source and
+version. Run the same command without `--dry-run` to stage the distribution
+request and verified assets in a GitHub Release draft. The command checks
+the complete draft against the local hashes before publishing it and
+dispatching `publish.yml` with `runtime=rust`. Rerunning with the same bundle
+fills missing draft assets or resumes from the byte-identical published
+Release. npm resumes only when existing versions have matching package
+integrity and distribution tags.
+
+For a legacy SEA release, run `pnpm release:tui --legacy-sea [version]` from the private source repository's clean `main` checkout. Omitting the version opens the bumpp version selector using the current remote-synchronized CLI version; choosing a version continues the release and cancelling stops it. The selector does not modify files. It fast-forwards main, commits the CLI version, calls `distribute:cli`, waits for the exact six-platform build, then dispatches this repository's existing `publish.yml` and waits until npm versions pass visibility, integrity and channel checks. Prerelease versions use `beta`; stable versions use `latest`. Use `pnpm release:tui --legacy-sea [version] --dry-run` to print the plan without changing the version, committing, pushing or dispatching any workflow. Keep the command running between phases. It requires authenticated GitHub CLI 2.92+ and the existing seven trusted publisher connections, with no local npm login or token. A failed step stops the chain. After interruption, let an already-running CI finish before retrying. When main still points at the same release commit, rerunning with the same explicit version reuses an accepted Release without another version bump or native rebuild; if main has advanced, recover the original Release through `publish.yml` rather than reusing its npm version for different source.
 
 Run `pnpm distribute:cli` from a clean source checkout. It pushes the source commit, synchronizes only the public tooling and `build-request.json`, and pushes this repository to trigger CI. Watch the Actions run for completion. A failed target leaves an unpublished draft.
 
@@ -26,13 +192,13 @@ BUILD_ENCRYPTION_KEY=<key> node build.mjs decrypt /tmp/diagnostics/<target>.log.
 
 ## Manual npm publication
 
-`publish.yml` has only a manual trigger and defaults to `dry_run=true`. It accepts an existing Release tag, never builds application source, and needs no source deploy key or build encryption key. Before any npm write it verifies the published Release's exact assets and GitHub digests, the historical source request, a successful trusted `build.yml` run with all six native jobs and distribution successful, all six acceptance records, checksums, package identities, and the launcher's exact six platform dependencies. A draft, failed build, missing target, altered bytes, or conflicting registry version blocks publication.
+`publish.yml` has only a manual trigger and defaults to `dry_run=true`. It accepts an existing Release tag, never builds application source, and needs no source deploy key or build encryption key. Before any npm write it verifies the Release's assets and digests, the historical source request, and the required build and acceptance receipts for the selected runtime. It also checks package identities and the launcher's exact six platform dependencies. A draft, failed build, missing target, altered bytes, or conflicting registry version blocks publication.
 
-After `pnpm distribute:cli` and a successful build, preview the selected Release (replace the example tag with the actual tag):
+For a legacy Release accepted by `pnpm distribute:cli`, pass `runtime=sea` explicitly. Replace the example tag with the accepted tag.
 
 ```sh
 gh workflow run publish.yml --repo Simon-He95/best-agent-releases --ref main \
-  -f release_tag=cli-v0.0.17-beta.1-0123456789ab -f npm_tag=beta -f dry_run=true
+  -f release_tag=cli-v0.0.17-beta.1-0123456789ab -f runtime=sea -f npm_tag=beta -f dry_run=true
 gh run watch --repo Simon-He95/best-agent-releases --exit-status
 ```
 

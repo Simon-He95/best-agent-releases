@@ -6,6 +6,11 @@ on:
         description: Existing six-platform GitHub Release tag
         required: true
         type: string
+      runtime:
+        description: Distribution runtime recorded by the tagged source request
+        default: rust
+        type: choice
+        options: [rust, sea]
       npm_tag:
         description: npm distribution channel
         default: beta
@@ -44,5 +49,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_RUNTIME: ${{ inputs.runtime }}
           NPM_TAG: ${{ inputs.npm_tag }}
           PUBLISH_DRY_RUN: ${{ inputs.dry_run }}

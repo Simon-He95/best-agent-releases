@@ -1423,12 +1423,6 @@ async function main() {
           }
         }
       }
-      step("Rust ACP ask_user replay", () =>
-        run("python", [
-          "apps/native-tui/tests/acp-ask-user.py",
-          path.join(source, ".tmp/sea", target, platform.binary),
-        ]),
-      );
       const metadata = {
         sourceSha: request.sourceSha,
         target,

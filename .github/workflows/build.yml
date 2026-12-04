@@ -74,7 +74,7 @@ jobs:
         if: runner.os == 'Windows'
         with:
           arch: ${{ matrix.target == 'win32-arm64' && 'amd64_arm64' || 'x64' }}
-      - uses: dtolnay/rust-toolchain@1.84.0
+      - uses: dtolnay/rust-toolchain@1.98.1
         if: runner.os != 'Windows'
       - run: node build.mjs build ${{ matrix.target }}
         env:
@@ -100,7 +100,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: source/.nvmrc
-      - uses: dtolnay/rust-toolchain@1.84.0
+      - uses: dtolnay/rust-toolchain@1.98.1
       - run: node build.mjs gate
         env:
           GH_TOKEN: ${{ github.token }}

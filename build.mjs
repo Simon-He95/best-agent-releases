@@ -516,6 +516,9 @@ async function main() {
         step("Rust ACP cancellation replay", () =>
           run("python", ["apps/native-tui/tests/acp-cancel.py", binary]),
         );
+        step("Rust ACP ask_user replay", () =>
+          run("python", ["apps/native-tui/tests/acp-ask-user.py", binary]),
+        );
         step("Rust Server Code Mode replay", () =>
           run("python", ["apps/native-tui/tests/server-code-mode.py", binary]),
         );
@@ -1413,6 +1416,9 @@ async function main() {
           }
         }
       }
+      step("Rust ACP ask_user replay", () =>
+        run("python", ["apps/native-tui/tests/acp-ask-user.py", binary]),
+      );
       const metadata = {
         sourceSha: request.sourceSha,
         target,

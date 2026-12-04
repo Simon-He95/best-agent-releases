@@ -482,7 +482,6 @@ async function main() {
         throw new Error("Rust installed evidence does not match the archive.");
       let terminalReplay;
       let shellReplay;
-      let binary;
       if (process.platform === "win32") {
         const { installStandalonePtyDriver } = await import(
           pathToFileURL(path.join(source, "scripts/tests/install-standalone-pty-driver.mjs"))
@@ -490,7 +489,7 @@ async function main() {
         step("ConPTY fixture requirements", () => installStandalonePtyDriver(source, run));
         // The archive has already passed the exact member and checksum checks.
         run("python", ["-m", "zipfile", "-e", archive, stage]);
-        binary = path.join(stage, archiveName.slice(0, -4), "bin", "best-agent.exe");
+        const binary = path.join(stage, archiveName.slice(0, -4), "bin", "best-agent.exe");
         step("Rust ConPTY Light OCR plugin replay", () =>
           run("python", ["apps/native-tui/tests/local-ocr-plugin.py", binary, ocrArchive]),
         );
@@ -517,6 +516,9 @@ async function main() {
         );
         step("Rust ACP cancellation replay", () =>
           run("python", ["apps/native-tui/tests/acp-cancel.py", binary]),
+        );
+        step("Rust ACP ask_user replay", () =>
+          run("python", ["apps/native-tui/tests/acp-ask-user.py", binary]),
         );
         step("Rust Server Code Mode replay", () =>
           run("python", ["apps/native-tui/tests/server-code-mode.py", binary]),
@@ -660,7 +662,7 @@ async function main() {
         );
         // The archive has already passed the exact member and checksum checks.
         run("tar", ["-xzf", archive, "-C", stage]);
-        binary = path.join(stage, archiveName.slice(0, -7), "bin", "best-agent");
+        const binary = path.join(stage, archiveName.slice(0, -7), "bin", "best-agent");
         step("Rust PTY Light OCR plugin replay", () =>
           run("python", ["apps/native-tui/tests/local-ocr-plugin.py", binary, ocrArchive]),
         );
@@ -687,6 +689,9 @@ async function main() {
           ],
           binary,
           parallelReplays,
+        );
+        step("Rust ACP ask_user replay", () =>
+          run("python", ["apps/native-tui/tests/acp-ask-user.py", binary]),
         );
         step("Rust PTY late reference replay", () =>
           run("python", ["apps/native-tui/tests/markdown-reference.py", binary]),
@@ -1419,7 +1424,10 @@ async function main() {
         }
       }
       step("Rust ACP ask_user replay", () =>
-        run("python", ["apps/native-tui/tests/acp-ask-user.py", binary]),
+        run("python", [
+          "apps/native-tui/tests/acp-ask-user.py",
+          path.join(source, ".tmp/sea", target, platform.binary),
+        ]),
       );
       const metadata = {
         sourceSha: request.sourceSha,

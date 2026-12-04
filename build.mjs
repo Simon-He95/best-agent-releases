@@ -4,6 +4,7 @@ import {
   appendFileSync,
   closeSync,
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -1280,11 +1281,14 @@ async function main() {
         }
         // Build the exact current source with only the read-range writer restored
         // to its prior form, so runner measurements isolate the proposed change.
-        const baselineDir = path.join(source, ".tmp/read-regression-baseline");
+        // Keep the baseline at the helper's relative depth so the helper's
+        // ../../../capability-apply-patch path dependency still resolves.
         const helperDir = path.join(source, "packages/sandbox-host/native/read-helper");
-        mkdirSync(path.join(baselineDir, "src"), { recursive: true });
+        const baselineDir = path.join(helperDir, "..", "read-regression-baseline");
+        mkdirSync(baselineDir, { recursive: true });
         for (const file of ["Cargo.toml", "Cargo.lock"])
           copyFileSync(path.join(helperDir, file), path.join(baselineDir, file));
+        cpSync(path.join(helperDir, "src"), path.join(baselineDir, "src"), { recursive: true });
         const helperSource = readFileSync(path.join(helperDir, "src/main.rs"), "utf8");
         const candidateWriter = `        if args[2] == "read-range" && report.get("residentError").is_none() {
             let mut output = io::BufWriter::new(io::stdout().lock());

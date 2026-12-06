@@ -20,9 +20,14 @@ trap 'kill "$relay" 2>/dev/null || true' EXIT
 unset FH_DIM_OAUTH_SESSION
 for _ in {1..50}; do
   test ! -s "$FH_ROOT/raw/port" || break
-  kill -0 "$relay"
+  if ! kill -0 "$relay" 2>/dev/null; then
+    cat "$FH_ROOT/raw/relay.log" >&2 || true
+    echo "The relay exited before it listened" >&2
+    exit 1
+  fi
   sleep .1
 done
+test -s "$FH_ROOT/raw/port"
 export FH_PORT=$(cat "$FH_ROOT/raw/port")
 curl --fail --silent --show-error --max-time 90 --output "$FH_ROOT/raw/preflight.json" \
   "http://127.0.0.1:$FH_PORT/preflight/v1/chat/completions" \

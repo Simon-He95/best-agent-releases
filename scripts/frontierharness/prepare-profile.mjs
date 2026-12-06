@@ -17,6 +17,20 @@ const pinned = readFileSync(join(folder, "short.txt"), "utf8").trim();
 const instruction = readFileSync(join(folder, instructionFile), "utf8").trim();
 
 const path = join(process.env.FH_ROOT, "runtime/lib/node_modules/@best-agent/cli/dist/index.js");
+if (process.env.FH_RUNTIME === "native") {
+  // The native binary compiles the pinned short instruction into its headless entry. The arm
+  // changes only metadata here; the candidate archive is the immutable runtime being measured.
+  writeFileSync(join(process.env.FH_ROOT, "report/profile.json"), JSON.stringify({
+    profile,
+    source_sha: process.env.SOURCE_SHA,
+    output_cap: arm.output_cap,
+    prompt_sha256: createHash("sha256").update(JSON.stringify(instruction)).digest("hex"),
+    runtime: "native",
+    tool_count: 25,
+    binary_sha256: process.env.FH_NATIVE_SHA256 || "",
+  }));
+  process.exit(0);
+}
 // Both arms restore the same runner-side copy before substituting their instruction. The copy
 // stays outside the runtime directory mounted in the task.
 copyFileSync(join(process.env.FH_ROOT, "pristine-index.js"), path);

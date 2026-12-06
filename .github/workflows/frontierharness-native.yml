@@ -62,7 +62,9 @@ jobs:
 
   build:
     needs: plan
-    runs-on: ubuntu-24.04
+    # 22.04 keeps the shipped binary's glibc floor at 2.35. The task images are older Ubuntu
+    # releases, and the candidate has to run inside them.
+    runs-on: ubuntu-22.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -78,6 +80,10 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version-file: source/.nvmrc
+      # 22.04 ships Python 3.10; pack-cli-native.py needs tomllib, which is 3.11+.
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.12"
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:
           toolchain: 1.98.1-x86_64-unknown-linux-gnu
@@ -95,6 +101,7 @@ jobs:
           FH_ROOT: ${{ runner.temp }}/frontier
         run: |
           set -o pipefail
+          mkdir -p "$FH_ROOT"
           test "$(git -C source rev-parse HEAD)" = "$SOURCE_SHA"
           bash scripts/frontierharness/build-native.sh 2>&1 | tee "$FH_ROOT/native-build.log"
           ls -l "$FH_ROOT/native"
@@ -157,8 +164,10 @@ jobs:
       - name: Resolve the native candidate
         run: |
           archive=$(find "$RUNNER_TEMP/frontier/native" -name '*.tar.gz' -type f -print -quit)
-          test -n "$archive"
+          proxy=$(find "$RUNNER_TEMP/frontier/native" -name 'loopback-proxy' -type f -print -quit)
+          test -n "$archive" && test -n "$proxy"
           echo "FH_NATIVE_ARCHIVE=$archive" >> "$GITHUB_ENV"
+          echo "FH_NATIVE_PROXY=$proxy" >> "$GITHUB_ENV"
           echo "FH_NATIVE_SHA256=$(sha256sum "$archive" | awk '{print $1}')" >> "$GITHUB_ENV"
       - name: Run the native headless candidate
         env:

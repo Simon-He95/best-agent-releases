@@ -1,25 +1,33 @@
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { dirname } from "node:path";
 
 // Mints the one Dim OAuth session a benchmark run spends, from a refresh chain
 // that belongs to this repository alone. The relay reads the same
 // {access, baseUrl, expires} shape it always has, so nothing downstream changes.
 //
-// Inputs (environment):
+// Modes:
+//   node oauth-session.mjs          mint a session
+//   node oauth-session.mjs --open   decrypt the session a mint job handed over
+//
+// Environment:
 //   FH_DIM_OAUTH_REFRESH   {refresh, clientId, tokenEndpoint, baseUrl, scope}, optional
 //   FH_DIM_OAUTH_SESSION   {access, baseUrl, expires}, static fallback, optional
-//   FH_RELAY_SESSION_OUT   where to write the minted session
+//   FH_RELAY_SESSION_KEY   symmetric key that wraps the session between jobs, required
+//   FH_RELAY_SESSION_OUT   where to write the session; encrypted when the key is set
 //   FH_SECRET_WRITER       fine-grained PAT with secrets:write, only used after a rotation
 //
-// The relay itself refuses a session with less than seven hours left, so this
-// script holds the same bar and reports the real token endpoint status instead
-// of letting fifty-seven task jobs discover it one at a time.
+// This repository is public, so its run artifacts are public too. A live access
+// token therefore never leaves the mint job in the clear: the hand-off file is
+// AES-256-GCM ciphertext under a key that stays in repository secrets.
 
 const minimumMs = 7 * 3_600_000;
 const timeoutMs = 20_000;
 const out = process.env.FH_RELAY_SESSION_OUT ?? "relay-session.json";
+const sealedPath = `${out}.sealed`;
 const summary = process.env.GITHUB_STEP_SUMMARY;
+const opening = process.argv.includes("--open");
 
 const note = (line) => {
   console.log(line);
@@ -28,6 +36,39 @@ const note = (line) => {
 const mask = (secret) => {
   if (secret) console.log(`::add-mask::${secret}`);
 };
+
+function key() {
+  const value = process.env.FH_RELAY_SESSION_KEY?.trim();
+  if (!value) throw new Error("FH_RELAY_SESSION_KEY is unset; the session cannot be wrapped");
+  if (value.length < 32) throw new Error("FH_RELAY_SESSION_KEY is shorter than 32 characters");
+  return createHash("sha256").update(value).digest();
+}
+
+function seal(plaintext) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key(), iv);
+  const data = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
+  return JSON.stringify({
+    version: 1,
+    cipher: "aes-256-gcm",
+    iv: iv.toString("base64"),
+    tag: cipher.getAuthTag().toString("base64"),
+    data: data.toString("base64"),
+  });
+}
+
+function open(sealed) {
+  const envelope = JSON.parse(sealed);
+  if (envelope?.version !== 1 || envelope?.cipher !== "aes-256-gcm") {
+    throw new Error("the sealed session has an unexpected shape");
+  }
+  const decipher = createDecipheriv("aes-256-gcm", key(), Buffer.from(envelope.iv, "base64"));
+  decipher.setAuthTag(Buffer.from(envelope.tag, "base64"));
+  return Buffer.concat([
+    decipher.update(Buffer.from(envelope.data, "base64")),
+    decipher.final(),
+  ]).toString("utf8");
+}
 
 function record(name) {
   const raw = process.env[name]?.trim();
@@ -152,27 +193,35 @@ function store(next) {
   note(`::warning::The refresh token rotated but writing the secret failed (exit ${written.status}): ${detail}`);
 }
 
-let session;
-let reason = "FH_DIM_OAUTH_REFRESH is unset";
-const source = record("FH_DIM_OAUTH_REFRESH");
-if (source) {
-  try {
-    session = await exchange(source);
-    note("Refreshed the Dim OAuth session.");
-  } catch (failure) {
-    reason = failure.message;
-    note(`::warning::Refreshing the Dim OAuth session failed: ${reason}`);
+if (opening) {
+  writeFileSync(out, open(readFileSync(sealedPath, "utf8")) + "\n", { mode: 0o600 });
+  note(`Opened the relay session into ${out}.`);
+} else {
+  let session;
+  let reason = "FH_DIM_OAUTH_REFRESH is unset";
+  const source = record("FH_DIM_OAUTH_REFRESH");
+  if (source) {
+    try {
+      session = await exchange(source);
+      note("Refreshed the Dim OAuth session.");
+    } catch (failure) {
+      reason = failure.message;
+      note(`::warning::Refreshing the Dim OAuth session failed: ${reason}`);
+    }
   }
-}
 
-if (!session) {
-  const fallback = record("FH_DIM_OAUTH_SESSION");
-  if (!fallback?.access) throw new Error(`No usable Dim OAuth session: ${reason}, and no static session is set`);
-  mask(fallback.access);
-  session = project(fallback.access, fallback.baseUrl, Number(fallback.expires));
-  note(`Falling back to the static session until ${new Date(session.expires).toISOString()}.`);
-}
+  if (!session) {
+    const fallback = record("FH_DIM_OAUTH_SESSION");
+    if (!fallback?.access) throw new Error(`No usable Dim OAuth session: ${reason}, and no static session is set`);
+    mask(fallback.access);
+    session = project(fallback.access, fallback.baseUrl, Number(fallback.expires));
+    note(`Falling back to the static session until ${new Date(session.expires).toISOString()}.`);
+  }
 
-mkdirSync(dirname(out), { recursive: true });
-writeFileSync(out, JSON.stringify(session) + "\n", { mode: 0o600 });
-note(`Relay session ready for ${((session.expires - Date.now()) / 3_600_000).toFixed(1)} hours.`);
+  mkdirSync(dirname(sealedPath), { recursive: true });
+  writeFileSync(sealedPath, seal(JSON.stringify(session)) + "\n", { mode: 0o600 });
+  note(
+    `Sealed the relay session for ${((session.expires - Date.now()) / 3_600_000).toFixed(1)} hours ` +
+      `into ${sealedPath}.`,
+  );
+}

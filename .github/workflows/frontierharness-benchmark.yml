@@ -98,13 +98,14 @@ jobs:
           FH_DIM_OAUTH_REFRESH: ${{ secrets.FH_DIM_OAUTH_REFRESH }}
           FH_DIM_OAUTH_SESSION: ${{ secrets.FH_DIM_OAUTH_SESSION }}
           FH_SECRET_WRITER: ${{ secrets.FH_SECRET_WRITER }}
+          FH_RELAY_SESSION_KEY: ${{ secrets.FH_RELAY_SESSION_KEY }}
           FH_RELAY_SESSION_OUT: ${{ runner.temp }}/relay-session/session.json
         run: node scripts/frontierharness/oauth-session.mjs
       - name: Preserve the relay session
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: relay-session
-          path: ${{ runner.temp }}/relay-session/session.json
+          path: ${{ runner.temp }}/relay-session/session.json.sealed
           retention-days: 1
           if-no-files-found: error
 
@@ -126,8 +127,14 @@ jobs:
         with:
           name: relay-session
           path: ${{ runner.temp }}/relay-session
-      # run.sh reads FH_DIM_OAUTH_SESSION and masks the access token before the
-      # relay starts, so the value never reaches a log line here.
+      # The artifact is ciphertext because this repository is public. run.sh reads
+      # FH_DIM_OAUTH_SESSION and masks the access token before the relay starts,
+      # so the opened value never reaches a log line either.
+      - name: Open the relay session
+        env:
+          FH_RELAY_SESSION_KEY: ${{ secrets.FH_RELAY_SESSION_KEY }}
+          FH_RELAY_SESSION_OUT: ${{ runner.temp }}/relay-session/session.json
+        run: node scripts/frontierharness/oauth-session.mjs --open
       - name: Publish the relay session to the task
         run: |
           session="$RUNNER_TEMP/relay-session/session.json"

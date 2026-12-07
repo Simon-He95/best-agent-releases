@@ -75,9 +75,43 @@ jobs:
           FH_SECOND: ${{ inputs.second_profile }}
         run: python3 scripts/frontierharness/plan-pairs.py
 
+  # One session per run, minted once and shared by every pair job. The refresh
+  # chain belongs to this repository; the concurrency group keeps two runs from
+  # spending each other's rotation.
+  relay-session:
+    name: relay session
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: fh-dim-oauth-session
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24.22.2
+      - name: Mint the relay session
+        env:
+          FH_DIM_OAUTH_REFRESH: ${{ secrets.FH_DIM_OAUTH_REFRESH }}
+          FH_DIM_OAUTH_SESSION: ${{ secrets.FH_DIM_OAUTH_SESSION }}
+          FH_SECRET_WRITER: ${{ secrets.FH_SECRET_WRITER }}
+          FH_RELAY_SESSION_KEY: ${{ secrets.FH_RELAY_SESSION_KEY }}
+          FH_RELAY_SESSION_OUT: ${{ runner.temp }}/relay-session/session.json
+        run: node scripts/frontierharness/oauth-session.mjs
+      - name: Preserve the relay session
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: relay-session
+          path: ${{ runner.temp }}/relay-session/session.json.sealed
+          retention-days: 1
+          if-no-files-found: error
+
   benchmark:
     name: pair / ${{ matrix.task }}
-    needs: plan
+    needs: [plan, relay-session]
     strategy:
       fail-fast: false
       max-parallel: ${{ fromJSON(inputs.max_parallel) }}
@@ -88,6 +122,28 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Take the minted relay session
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: relay-session
+          path: ${{ runner.temp }}/relay-session
+      # The artifact is ciphertext because this repository is public. run.sh reads
+      # FH_DIM_OAUTH_SESSION and masks the access token before the relay starts,
+      # so the opened value never reaches a log line either.
+      - name: Open the relay session
+        env:
+          FH_RELAY_SESSION_KEY: ${{ secrets.FH_RELAY_SESSION_KEY }}
+          FH_RELAY_SESSION_OUT: ${{ runner.temp }}/relay-session/session.json
+        run: node scripts/frontierharness/oauth-session.mjs --open
+      - name: Publish the relay session to the task
+        run: |
+          session="$RUNNER_TEMP/relay-session/session.json"
+          test -s "$session"
+          {
+            echo 'FH_DIM_OAUTH_SESSION<<FH_RELAY_SESSION'
+            cat "$session"
+            echo 'FH_RELAY_SESSION'
+          } >> "$GITHUB_ENV"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: Simon-He95/best-agent
@@ -132,7 +188,6 @@ jobs:
         if: always() && steps.build.outcome == 'success'
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
-          FH_DIM_OAUTH_SESSION: ${{ secrets.FH_DIM_OAUTH_SESSION }}
           FH_PROFILE: ${{ matrix.first }}
           FH_TASKS: ${{ matrix.task }}
           FH_ROOT: ${{ runner.temp }}/frontier-${{ matrix.first }}
@@ -172,7 +227,6 @@ jobs:
         if: always() && steps.build.outcome == 'success' && matrix.second != ''
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
-          FH_DIM_OAUTH_SESSION: ${{ secrets.FH_DIM_OAUTH_SESSION }}
           FH_PROFILE: ${{ matrix.second }}
           FH_TASKS: ${{ matrix.task }}
           FH_ROOT: ${{ runner.temp }}/frontier-${{ matrix.second }}

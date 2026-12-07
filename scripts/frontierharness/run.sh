@@ -20,9 +20,14 @@ trap 'kill "$relay" 2>/dev/null || true' EXIT
 unset FH_DIM_OAUTH_SESSION
 for _ in {1..50}; do
   test ! -s "$FH_ROOT/raw/port" || break
-  kill -0 "$relay"
+  if ! kill -0 "$relay" 2>/dev/null; then
+    cat "$FH_ROOT/raw/relay.log" >&2 || true
+    echo "The relay exited before it listened" >&2
+    exit 1
+  fi
   sleep .1
 done
+test -s "$FH_ROOT/raw/port"
 export FH_PORT=$(cat "$FH_ROOT/raw/port")
 curl --fail --silent --show-error --max-time 90 --output "$FH_ROOT/raw/preflight.json" \
   "http://127.0.0.1:$FH_PORT/preflight/v1/chat/completions" \
@@ -36,7 +41,12 @@ assert d.get("choices") and d.get("usage"), "Missing authenticated model respons
 CHECK
 printf 'Dim OAuth authenticated model preflight passed\n'
 "$FH_ROOT/venv/bin/python" "$script_root/prepare-tasks.py" >"$FH_ROOT/raw/prepare-tasks.log" 2>&1
-mounts=$(python3 -c 'import json,os,sys;print(json.dumps([dict(type="bind",source=os.path.realpath(sys.argv[1]),target="/opt/best-agent",read_only=True)]))' "$FH_ROOT/runtime")
+if [ "${FH_RUNTIME:-node}" = "native" ]; then
+  test -n "${FH_NATIVE_ARCHIVE:-}" && test -f "$FH_NATIVE_ARCHIVE"
+  mounts='[]'
+else
+  mounts=$(python3 -c 'import json,os,sys;print(json.dumps([dict(type="bind",source=os.path.realpath(sys.argv[1]),target="/opt/best-agent",read_only=True)]))' "$FH_ROOT/runtime")
+fi
 result=0
 "$FH_ROOT/venv/bin/harbor" run -c "$FH_ROOT/raw/job-config.json" -e docker -k 1 -n 1 -y \
   --agent-import-path candidate:Candidate --model openai/deepseek-v4.1-flash \

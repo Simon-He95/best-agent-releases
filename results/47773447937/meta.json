@@ -1,0 +1,11 @@
+{
+  "label": "native-board-e221c60-1207e",
+  "profiles": [
+    "short"
+  ],
+  "repository": "Simon-He95/best-agent-releases",
+  "run_id": "47773447937",
+  "run_url": "https://github.com/Simon-He95/best-agent-releases/actions/runs/47773447937",
+  "source_sha": "e221c60b58f5eda2a624efee64ba7f78100afaed",
+  "workflow_ref": "Simon-He95/best-agent-releases/.github/workflows/frontierharness-native.yml@refs/heads/main"
+}

@@ -1,0 +1,11 @@
+{
+  "label": "native-reasoning-diag-1207",
+  "profiles": [
+    "short"
+  ],
+  "repository": "Simon-He95/best-agent-releases",
+  "run_id": "47774404905",
+  "run_url": "https://github.com/Simon-He95/best-agent-releases/actions/runs/47774404905",
+  "source_sha": "8f33169143040bec493ba683c5d6723ad259a522",
+  "workflow_ref": "Simon-He95/best-agent-releases/.github/workflows/frontierharness-native.yml@refs/heads/main"
+}

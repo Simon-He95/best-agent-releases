@@ -1,0 +1,11 @@
+{
+  "label": "ab-new4df17-1",
+  "profiles": [
+    "short"
+  ],
+  "repository": "Simon-He95/best-agent-releases",
+  "run_id": "48047027031",
+  "run_url": "https://github.com/Simon-He95/best-agent-releases/actions/runs/48047027031",
+  "source_sha": "4df17bd4ba62a82e456f8b9375cc701001151c87",
+  "workflow_ref": "Simon-He95/best-agent-releases/.github/workflows/frontierharness-native.yml@refs/heads/main"
+}

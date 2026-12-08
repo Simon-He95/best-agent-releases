@@ -1,0 +1,11 @@
+{
+  "label": "effort-pair-high-large-retry",
+  "profiles": [
+    "short-effort-high"
+  ],
+  "repository": "Simon-He95/best-agent-releases",
+  "run_id": "48018621877",
+  "run_url": "https://github.com/Simon-He95/best-agent-releases/actions/runs/48018621877",
+  "source_sha": "5c5078d0a54becf3ebbdee046c5dc325ab0117e4",
+  "workflow_ref": "Simon-He95/best-agent-releases/.github/workflows/frontierharness-native.yml@refs/heads/feat/native-arm-selection"
+}

@@ -27,6 +27,11 @@ on:
         required: false
         type: string
         default: native-board
+      arm:
+        description: Arm from arms.json; the plan job rejects an undeclared one
+        required: false
+        type: string
+        default: short
       max_parallel:
         description: Task jobs to run at once
         required: false
@@ -55,7 +60,7 @@ jobs:
         env:
           FH_TASKS: ${{ inputs.tasks }}
           FH_SCOPE: ${{ inputs.scope }}
-          FH_FIRST: short
+          FH_FIRST: ${{ inputs.arm }}
           FH_SECOND: none
           FH_REVERSE_ORDER: "false"
         run: python3 scripts/frontierharness/plan-pairs.py
@@ -238,7 +243,7 @@ jobs:
       - name: Run the native headless candidate
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
-          FH_PROFILE: short
+          FH_PROFILE: ${{ inputs.arm }}
           FH_TASKS: ${{ matrix.task }}
           FH_RUNTIME: native
           FH_ROOT: ${{ runner.temp }}/frontier-native
@@ -251,7 +256,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: score-short-${{ matrix.task }}
+          name: score-${{ inputs.arm }}-${{ matrix.task }}
           path: |
             ${{ runner.temp }}/frontier-native/report/profile.json
             ${{ runner.temp }}/frontier-native/report/summary.json
@@ -268,7 +273,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: diagnostics-short-${{ matrix.task }}
+          name: diagnostics-${{ inputs.arm }}-${{ matrix.task }}
           path: ${{ runner.temp }}/frontier-native/report/diagnostics.tar.gz.age
           retention-days: 14
           if-no-files-found: error
@@ -297,7 +302,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           SOURCE_SHA: ${{ inputs.source_sha }}
           LABEL: ${{ inputs.label }}
-          FIRST: short
+          FIRST: ${{ inputs.arm }}
           SECOND: none
           WORKFLOW_REF: ${{ github.workflow_ref }}
           REPO: ${{ github.repository }}

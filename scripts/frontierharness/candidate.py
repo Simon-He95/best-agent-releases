@@ -3,6 +3,7 @@ import json
 import os
 import shlex
 import tempfile
+import time
 from pathlib import Path
 
 from benchmarks.frontierharness.agents.best_agent import BestAgent, PROVIDER_CONFIG_PATH
@@ -13,6 +14,10 @@ from benchmarks.frontierharness.agents.best_agent import BestAgent, PROVIDER_CON
 ARMS = json.loads(Path(__file__).with_name("arms.json").read_text())
 DEFAULT_OUTPUT_CAP = ARMS["short"]["output_cap"]
 NATIVE_TOOLS = ("subagent", "code-mode", "current_time", "todowrite")
+
+#: The CLI keeps its own 60,000 ms stop/cleanup reserve inside the budget it is given and refuses
+#: a smaller value, so the wrapper passes the flag only above that floor.
+MIN_ATTEMPT_MS = 60_001
 
 
 def arm_environment(profile):
@@ -25,6 +30,29 @@ def arm_environment(profile):
 
 def native() -> bool:
     return os.environ.get("FH_RUNTIME") == "native"
+
+
+def attempt_budgets() -> dict[str, int]:
+    """The frozen per-task agent timeout, in milliseconds, keyed by task name.
+
+    ``prepare-tasks.py`` reads it from the task definition it already downloaded; the trial tag is
+    the only task identity this process has. A missing or malformed file means the run keeps the
+    CLI's own defaults, exactly as before this flag existed.
+    """
+    root = os.environ.get("FH_ROOT")
+    if not root:
+        return {}
+    path = Path(root) / "raw" / "budgets.json"
+    if not path.is_file():
+        return {}
+    try:
+        return {
+            name: int(milliseconds)
+            for name, milliseconds in json.loads(path.read_text()).items()
+            if milliseconds
+        }
+    except (OSError, ValueError, TypeError):
+        return {}
 
 
 class Candidate(BestAgent):
@@ -117,6 +145,9 @@ console.log(Array.from(Buffer.from(row[2],"hex")).reverse().join("."));
         return await super()._upload_provider_config(environment, provider, model_id)
 
     async def run(self, instruction, environment, context):
+        # The attempt budget is projected from `agent.run` entry, so setup this adapter performs
+        # before it launches the CLI is charged to the attempt rather than hidden from it.
+        self._agent_started = time.monotonic()
         # The base run() renders the prompt template through its own decorator, so only the native
         # path renders here. Rendering twice would substitute an already-substituted prompt.
         try:
@@ -128,6 +159,27 @@ console.log(Array.from(Buffer.from(row[2],"hex")).reverse().join("."));
             tag = self.logs_dir.parent.name
             (Path(os.environ["FH_AB_DIR"]) / "cutoff" / tag).touch()
             raise
+
+    def _attempt_remaining_ms(self) -> int | None:
+        """What is left of this task's agent budget, or None when the selection supplies none."""
+        budgets = attempt_budgets()
+        if not budgets:
+            return None
+        # The trial tag is the only task identity here, and it carries the short name rather than
+        # the dataset-qualified one ("terminal-bench__regex-log__ab12"), so both are matched on
+        # their last segment.
+        names = {name.rsplit("/", 1)[-1]: milliseconds for name, milliseconds in budgets.items()}
+        tag = self.logs_dir.parent.name
+        budget = next(
+            (names[name] for name in sorted(names, key=len, reverse=True) if name in tag),
+            None,
+        )
+        if budget is None and len(names) == 1:
+            budget = next(iter(names.values()))
+        if budget is None:
+            return None
+        remaining = budget - int((time.monotonic() - self._agent_started) * 1000)
+        return remaining if remaining > MIN_ATTEMPT_MS else None
 
     async def _run_native(self, instruction, environment, context) -> None:
         provider, model_id = self._split_model_name()
@@ -147,6 +199,9 @@ console.log(Array.from(Buffer.from(row[2],"hex")).reverse().join("."));
             "--attempt-evidence", "/logs/agent/best-agent-evidence.jsonl",
             "--new", "/logs/agent/best-agent-runtime",
         ]
+        remaining = self._attempt_remaining_ms()
+        if remaining is not None:
+            flags.extend(("--attempt-remaining-ms", str(remaining)))
         for tool in NATIVE_TOOLS:
             flags.extend(("--tool", tool))
         if not self._base_instructions:

@@ -23,11 +23,19 @@ async def main():
     assert len(configs) == len(selected)
     downloaded = await TaskClient().download_tasks([c.get_task_id() for c in configs])
     records = []
+    budgets = {}
     for config, item in zip(configs, downloaded.results):
         task = Task(item.path)
         assert task.name == config.name
         records.append({"name": task.name, "checksum": task.checksum, "path": str(item.path)})
+        # The trial's agent timeout is the attempt budget the CLI is allowed to plan against.
+        # Both names are recorded because the trial tag is built from the task identity.
+        if task.config.agent.timeout_sec:
+            milliseconds = int(task.config.agent.timeout_sec * 1000)
+            budgets[task.name] = milliseconds
+            budgets[task.short_name] = milliseconds
     (root / "raw/tasks.json").write_text(json.dumps(records, indent=2))
+    (root / "raw/budgets.json").write_text(json.dumps(budgets, indent=2))
     (root / "raw/job-config.json").write_text(json.dumps({
         "datasets": [], "tasks": [{"path": r["path"]} for r in records],
     }, indent=2))

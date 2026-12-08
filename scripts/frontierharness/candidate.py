@@ -20,6 +20,16 @@ NATIVE_TOOLS = ("subagent", "code-mode", "current_time", "todowrite")
 MIN_ATTEMPT_MS = 60_001
 
 
+def trial_task_key(name: str) -> str:
+    """The part of a trial directory name that identifies the task.
+
+    Harbor builds that directory as ``{short name[:32]}__{7 random}``, so the name is matched the
+    way it was written rather than by substring: a task name that happens to prefix a longer one
+    must not borrow the longer task's budget.
+    """
+    return name.rsplit("/", 1)[-1][:32].rstrip("_-")
+
+
 def arm_environment(profile):
     arm = ARMS[profile]
     env = dict(arm.get("env") or {})
@@ -165,13 +175,17 @@ console.log(Array.from(Buffer.from(row[2],"hex")).reverse().join("."));
         budgets = attempt_budgets()
         if not budgets:
             return None
-        # The trial tag is the only task identity here, and it carries the short name rather than
-        # the dataset-qualified one ("terminal-bench__regex-log__ab12"), so both are matched on
-        # their last segment.
-        names = {name.rsplit("/", 1)[-1]: milliseconds for name, milliseconds in budgets.items()}
+        # The trial directory name is the only task identity this process has.
+        names = {
+            trial_task_key(name): milliseconds for name, milliseconds in budgets.items()
+        }
         tag = self.logs_dir.parent.name
         budget = next(
-            (names[name] for name in sorted(names, key=len, reverse=True) if name in tag),
+            (
+                names[name]
+                for name in sorted(names, key=len, reverse=True)
+                if name and (tag == name or tag.startswith(name + "__"))
+            ),
             None,
         )
         if budget is None and len(names) == 1:

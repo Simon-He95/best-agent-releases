@@ -3,6 +3,7 @@ import json
 import os
 import shlex
 import tempfile
+import time
 from pathlib import Path
 
 from benchmarks.frontierharness.agents.best_agent import BestAgent, PROVIDER_CONFIG_PATH
@@ -13,6 +14,49 @@ from benchmarks.frontierharness.agents.best_agent import BestAgent, PROVIDER_CON
 ARMS = json.loads(Path(__file__).with_name("arms.json").read_text())
 DEFAULT_OUTPUT_CAP = ARMS["short"]["output_cap"]
 NATIVE_TOOLS = ("subagent", "code-mode", "current_time", "todowrite")
+
+#: The CLI keeps its own 60,000 ms stop/cleanup reserve inside the budget it is given and refuses
+#: a smaller value, so the wrapper passes the flag only above that floor.
+MIN_ATTEMPT_MS = 60_001
+
+
+def trial_task_key(name: str) -> str:
+    """The part of a trial directory name that identifies the task.
+
+    Harbor builds that directory as ``{short name[:32]}__{7 random}``, so the name is matched the
+    way it was written rather than by substring: a task name that happens to prefix a longer one
+    must not borrow the longer task's budget.
+    """
+    return name.rsplit("/", 1)[-1][:32].rstrip("_-")
+
+
+def trial_task_name(trial_dir: Path) -> str | None:
+    """The task a trial directory belongs to, as harbor recorded it in the job lock.
+
+    For a dataset task the 32-character part of the directory name is the task's registry digest,
+    not its human name, so the directory alone cannot say which task it is. The lock harbor writes
+    before any trial starts maps that digest to the task path, whose parent is the task name.
+    """
+    lock = trial_dir.parent / "lock.json"
+    if not lock.is_file():
+        return None
+    prefix = trial_dir.name.split("__", 1)[0]
+    try:
+        trials = json.loads(lock.read_text()).get("trials") or []
+    except (OSError, ValueError, AttributeError):
+        return None
+    for trial in trials:
+        if not isinstance(trial, dict):
+            continue
+        task = trial.get("task") or {}
+        name = task.get("name") or ""
+        if name[:32].rstrip("_-") != prefix:
+            continue
+        path = task.get("path")
+        if path:
+            return Path(path).parent.name
+        return name.rsplit("/", 1)[-1]
+    return None
 
 
 def arm_environment(profile):
@@ -25,6 +69,29 @@ def arm_environment(profile):
 
 def native() -> bool:
     return os.environ.get("FH_RUNTIME") == "native"
+
+
+def attempt_budgets() -> dict[str, int]:
+    """The frozen per-task agent timeout, in milliseconds, keyed by task name.
+
+    ``prepare-tasks.py`` reads it from the task definition it already downloaded; the trial tag is
+    the only task identity this process has. A missing or malformed file means the run keeps the
+    CLI's own defaults, exactly as before this flag existed.
+    """
+    root = os.environ.get("FH_ROOT")
+    if not root:
+        return {}
+    path = Path(root) / "raw" / "budgets.json"
+    if not path.is_file():
+        return {}
+    try:
+        return {
+            name: int(milliseconds)
+            for name, milliseconds in json.loads(path.read_text()).items()
+            if milliseconds
+        }
+    except (OSError, ValueError, TypeError):
+        return {}
 
 
 class Candidate(BestAgent):
@@ -117,6 +184,9 @@ console.log(Array.from(Buffer.from(row[2],"hex")).reverse().join("."));
         return await super()._upload_provider_config(environment, provider, model_id)
 
     async def run(self, instruction, environment, context):
+        # The attempt budget is projected from `agent.run` entry, so setup this adapter performs
+        # before it launches the CLI is charged to the attempt rather than hidden from it.
+        self._agent_started = time.monotonic()
         # The base run() renders the prompt template through its own decorator, so only the native
         # path renders here. Rendering twice would substitute an already-substituted prompt.
         try:
@@ -128,6 +198,37 @@ console.log(Array.from(Buffer.from(row[2],"hex")).reverse().join("."));
             tag = self.logs_dir.parent.name
             (Path(os.environ["FH_AB_DIR"]) / "cutoff" / tag).touch()
             raise
+
+    def _attempt_remaining_ms(self) -> int | None:
+        """What is left of this task's agent budget, or None when the selection supplies none."""
+        budgets = attempt_budgets()
+        if not budgets:
+            return None
+        names = {
+            trial_task_key(name): milliseconds for name, milliseconds in budgets.items()
+        }
+        trial_dir = self.logs_dir.parent
+        identity = trial_task_name(trial_dir)
+        if identity is not None:
+            # The task is known exactly, so a selection without its budget means this trial was
+            # not part of that selection and must not borrow another task's time.
+            budget = names.get(trial_task_key(identity))
+        else:
+            tag = trial_dir.name
+            budget = next(
+                (
+                    names[name]
+                    for name in sorted(names, key=len, reverse=True)
+                    if name and (tag == name or tag.startswith(name + "__"))
+                ),
+                None,
+            )
+            if budget is None and len(names) == 1:
+                budget = next(iter(names.values()))
+        if budget is None:
+            return None
+        remaining = budget - int((time.monotonic() - self._agent_started) * 1000)
+        return remaining if remaining > MIN_ATTEMPT_MS else None
 
     async def _run_native(self, instruction, environment, context) -> None:
         provider, model_id = self._split_model_name()
@@ -147,6 +248,9 @@ console.log(Array.from(Buffer.from(row[2],"hex")).reverse().join("."));
             "--attempt-evidence", "/logs/agent/best-agent-evidence.jsonl",
             "--new", "/logs/agent/best-agent-runtime",
         ]
+        remaining = self._attempt_remaining_ms()
+        if remaining is not None:
+            flags.extend(("--attempt-remaining-ms", str(remaining)))
         for tool in NATIVE_TOOLS:
             flags.extend(("--tool", tool))
         if not self._base_instructions:

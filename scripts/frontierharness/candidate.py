@@ -30,6 +30,35 @@ def trial_task_key(name: str) -> str:
     return name.rsplit("/", 1)[-1][:32].rstrip("_-")
 
 
+def trial_task_name(trial_dir: Path) -> str | None:
+    """The task a trial directory belongs to, as harbor recorded it in the job lock.
+
+    For a dataset task the 32-character part of the directory name is the task's registry digest,
+    not its human name, so the directory alone cannot say which task it is. The lock harbor writes
+    before any trial starts maps that digest to the task path, whose parent is the task name.
+    """
+    lock = trial_dir.parent / "lock.json"
+    if not lock.is_file():
+        return None
+    prefix = trial_dir.name.split("__", 1)[0]
+    try:
+        trials = json.loads(lock.read_text()).get("trials") or []
+    except (OSError, ValueError, AttributeError):
+        return None
+    for trial in trials:
+        if not isinstance(trial, dict):
+            continue
+        task = trial.get("task") or {}
+        name = task.get("name") or ""
+        if name[:32].rstrip("_-") != prefix:
+            continue
+        path = task.get("path")
+        if path:
+            return Path(path).parent.name
+        return name.rsplit("/", 1)[-1]
+    return None
+
+
 def arm_environment(profile):
     arm = ARMS[profile]
     env = dict(arm.get("env") or {})
@@ -175,21 +204,27 @@ console.log(Array.from(Buffer.from(row[2],"hex")).reverse().join("."));
         budgets = attempt_budgets()
         if not budgets:
             return None
-        # The trial directory name is the only task identity this process has.
         names = {
             trial_task_key(name): milliseconds for name, milliseconds in budgets.items()
         }
-        tag = self.logs_dir.parent.name
-        budget = next(
-            (
-                names[name]
-                for name in sorted(names, key=len, reverse=True)
-                if name and (tag == name or tag.startswith(name + "__"))
-            ),
-            None,
-        )
-        if budget is None and len(names) == 1:
-            budget = next(iter(names.values()))
+        trial_dir = self.logs_dir.parent
+        identity = trial_task_name(trial_dir)
+        if identity is not None:
+            # The task is known exactly, so a selection without its budget means this trial was
+            # not part of that selection and must not borrow another task's time.
+            budget = names.get(trial_task_key(identity))
+        else:
+            tag = trial_dir.name
+            budget = next(
+                (
+                    names[name]
+                    for name in sorted(names, key=len, reverse=True)
+                    if name and (tag == name or tag.startswith(name + "__"))
+                ),
+                None,
+            )
+            if budget is None and len(names) == 1:
+                budget = next(iter(names.values()))
         if budget is None:
             return None
         remaining = budget - int((time.monotonic() - self._agent_started) * 1000)

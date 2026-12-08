@@ -15,6 +15,12 @@ const instructionFile = arm.instruction;
 // so the delivered system message is the arm's instruction and nothing else changes.
 const pinned = readFileSync(join(folder, "short.txt"), "utf8").trim();
 const instruction = readFileSync(join(folder, instructionFile), "utf8").trim();
+// An arm may add one rule on top of the pinned behavior text instead of replacing it. The native
+// binary delivers that as its own instruction part, so the pinned text stays the first instruction
+// and the rule follows it.
+const appended = arm.append_instruction
+  ? readFileSync(join(folder, arm.append_instruction), "utf8").trim()
+  : null;
 
 const path = join(process.env.FH_ROOT, "runtime/lib/node_modules/@best-agent/cli/dist/index.js");
 if (process.env.FH_RUNTIME === "native") {
@@ -25,11 +31,19 @@ if (process.env.FH_RUNTIME === "native") {
     source_sha: process.env.SOURCE_SHA,
     output_cap: arm.output_cap,
     prompt_sha256: createHash("sha256").update(JSON.stringify(instruction)).digest("hex"),
+    ...(appended
+      ? { append_instruction_sha256: createHash("sha256").update(JSON.stringify(appended)).digest("hex") }
+      : {}),
     runtime: "native",
     tool_count: 25,
     binary_sha256: process.env.FH_NATIVE_SHA256 || "",
   }));
   process.exit(0);
+}
+if (appended) {
+  // The bundle path rewrites the one pinned string; it has nowhere to put a second instruction, so
+  // an arm that declares one is refused rather than measured with the rule silently missing.
+  throw new Error("append_instruction is only realized by the native runtime");
 }
 // Both arms restore the same runner-side copy before substituting their instruction. The copy
 // stays outside the runtime directory mounted in the task.

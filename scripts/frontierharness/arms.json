@@ -46,5 +46,11 @@
     "instruction": "prompt-tight.txt",
     "output_cap": 32768,
     "effort": "max"
+  },
+  "short-turn-rule": {
+    "instruction": "short.txt",
+    "output_cap": 32768,
+    "effort": "max",
+    "append_instruction": "prompt-turn.txt"
   }
 }

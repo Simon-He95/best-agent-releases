@@ -30,6 +30,19 @@ def trial_task_key(name: str) -> str:
     return name.rsplit("/", 1)[-1][:32].rstrip("_-")
 
 
+def arm_instruction(profile: str) -> str | None:
+    """The extra rule this arm declares on top of the pinned behavior text, if any.
+
+    The pinned text is compiled into the native binary, so it cannot be replaced here. An arm that
+    declares one more rule delivers it as its own instruction part, which is what the CLI's
+    ``--system-prompt`` admits.
+    """
+    name = (ARMS.get(profile) or {}).get("append_instruction")
+    if not name:
+        return None
+    return (Path(__file__).with_name(name)).read_text().strip()
+
+
 def trial_task_name(trial_dir: Path) -> str | None:
     """The task a trial directory belongs to, as harbor recorded it in the job lock.
 
@@ -251,6 +264,11 @@ console.log(Array.from(Buffer.from(row[2],"hex")).reverse().join("."));
         remaining = self._attempt_remaining_ms()
         if remaining is not None:
             flags.extend(("--attempt-remaining-ms", str(remaining)))
+        rule = arm_instruction(os.environ["FH_PROFILE"])
+        if rule is not None:
+            # The rule follows the pinned behavior text rather than replacing it, so the first
+            # instruction the ledger records is unchanged and report.py keeps its assertion.
+            flags.extend(("--system-prompt", rule))
         for tool in NATIVE_TOOLS:
             flags.extend(("--tool", tool))
         if not self._base_instructions:

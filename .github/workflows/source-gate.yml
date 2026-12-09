@@ -36,6 +36,9 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: 1.98.1
       - name: Install frozen dependencies
         run: |
           node -v
@@ -54,6 +57,6 @@ jobs:
         run: |
           echo "merge base: $(git merge-base "$BASE_SHA" HEAD)"
           git diff --stat "$BASE_SHA"..HEAD
-          node scripts/run-oxfmt-changed.mjs --check --base "$BASE_SHA"
+          node scripts/check-rust-format.mjs --base="$BASE_SHA"
       - name: test
         run: pnpm test

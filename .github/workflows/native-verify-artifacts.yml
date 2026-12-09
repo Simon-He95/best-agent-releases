@@ -1,51 +1,105 @@
 name: Verify existing native artifacts
+
 on:
   workflow_dispatch:
     inputs:
       source_sha:
-        description: Exact producer commit of the six existing artifacts
-        required: true
-        type: string
-      verifier_sha:
-        description: Exact private verifier tooling commit
+        description: Exact source commit the release was built from
         required: true
         type: string
       version:
+        description: Release version, matching `apps/native-tui/VERSION`
+        required: true
+        type: string
+      tag:
+        description: Release tag that carries the six archives and their receipts
         required: true
         type: string
 permissions:
-  contents: write
+  contents: read
+
 concurrency:
-  group: native-read-helper-verification
+  group: native-artifact-verification-${{ inputs.tag }}
   cancel-in-progress: false
+
 jobs:
   verify:
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: darwin-arm64
+            runner: macos-15
+          - target: darwin-x64
+            runner: macos-15-intel
+          - target: linux-arm64-gnu
+            runner: ubuntu-24.04-arm
+          - target: linux-x64-gnu
+            runner: ubuntu-24.04
+          - target: win32-arm64
+            runner: windows-11-arm
+          - target: win32-x64
+            runner: windows-2025
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: Write exact producer request and validate verifier identity
+      - name: Write the exact verification request
+        shell: bash
         env:
-          PRODUCER_SHA: ${{ inputs.source_sha }}
-          VERIFIER_SHA: ${{ inputs.verifier_sha }}
+          REQUEST_SHA: ${{ inputs.source_sha }}
           REQUEST_VERSION: ${{ inputs.version }}
-        run: node -e 'if(!/^[a-f0-9]{40}$/.test(process.env.VERIFIER_SHA))throw Error("Exact verifier commit required");require("fs").writeFileSync("build-request.json",JSON.stringify({sourceRepository:"Simon-He95/best-agent",sourceSha:process.env.PRODUCER_SHA,version:process.env.REQUEST_VERSION}))'
-      - run: node build.mjs request
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        run: node -e 'require("fs").writeFileSync("build-request.json", JSON.stringify({sourceRepository:"Simon-He95/best-agent",sourceSha:process.env.REQUEST_SHA,version:process.env.REQUEST_VERSION})+"\n")'
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: runner.os != 'Windows'
         with:
           repository: Simon-He95/best-agent
-          ref: ${{ inputs.verifier_sha }}
+          ref: ${{ inputs.source_sha }}
           ssh-key: ${{ secrets.SOURCE_SSH_KEY }}
           persist-credentials: false
           path: source
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      - name: Check out Windows source with a private-key ACL
+        if: runner.os == 'Windows'
+        run: node build.mjs checkout ${{ matrix.target }}
+        env:
+          SOURCE_SSH_KEY: ${{ secrets.SOURCE_SSH_KEY }}
+          BUILD_ENCRYPTION_KEY: ${{ secrets.BUILD_ENCRYPTION_KEY }}
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: source/.nvmrc
-      - run: node source/scripts/public-distribution/build.mjs verify
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.12"
+      - name: Download the released archive and its receipt
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          BUILD_ENCRYPTION_KEY: ${{ secrets.BUILD_ENCRYPTION_KEY }}
-          VERIFIER_SOURCE_SHA: ${{ inputs.verifier_sha }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          RELEASE_TARGET: ${{ matrix.target }}
+        run: |
+          mkdir -p dist
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir dist \
+            --pattern "best-agent-native-$RELEASE_VERSION-$RELEASE_TARGET.*"
+          ls -l dist
+      - name: Replay the installed archive
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+          RELEASE_TARGET: ${{ matrix.target }}
+        run: |
+          name="best-agent-native-$RELEASE_VERSION-$RELEASE_TARGET"
+          if [[ -f "dist/$name.tar.gz" ]]; then archive="dist/$name.tar.gz"; else archive="dist/$name.zip"; fi
+          test -f "$archive"
+          python apps/native-tui/tests/distribution.py "$archive" | tee "verify-$RELEASE_TARGET.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: verify-${{ matrix.target }}
+          path: verify-${{ matrix.target }}.json
+          retention-days: 7
+          if-no-files-found: warn

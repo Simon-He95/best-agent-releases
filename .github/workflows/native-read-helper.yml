@@ -1,48 +1,28 @@
 name: Verify native read helper
+
 on:
   workflow_dispatch:
     inputs:
       source_sha:
-        description: Exact private candidate or npm verifier commit
+        description: Exact private source commit
         required: true
         type: string
       version:
-        description: Matching CLI version (no npm publication)
+        description: Matching `apps/native-tui/VERSION`
         required: true
-        type: string
-      artifact:
-        description: Artifact to verify
-        type: choice
-        default: sea
-        options: [sea, rust]
-      producer_run_id:
-        description: Successful Rust verification run to reuse for Windows npm replay
-        required: false
-        type: string
-      producer_source_sha:
-        description: Exact Rust producer commit for the reused run
-        required: false
-        type: string
-      measure_tui_cost:
-        description: Run the fixed private paired TUI experiment on macOS ARM64
-        required: false
-        default: false
-        type: boolean
-      evidence_recipient_key:
-        description: RSA public key for private experiment evidence
-        required: false
         type: string
 permissions:
   contents: read
+
 concurrency:
-  group: native-read-helper-verification
+  group: native-verification-${{ inputs.source_sha }}
   cancel-in-progress: false
+
 jobs:
   prepare:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
+    timeout-minutes: 10
     outputs:
       sha: ${{ steps.request.outputs.sha }}
     steps:
@@ -54,21 +34,12 @@ jobs:
         env:
           REQUEST_SHA: ${{ inputs.source_sha }}
           REQUEST_VERSION: ${{ inputs.version }}
-          PRODUCER_RUN_ID: ${{ inputs.producer_run_id }}
-          PRODUCER_SOURCE_SHA: ${{ inputs.producer_source_sha }}
-          ARTIFACT: ${{ inputs.artifact }}
-        run: node -e 'const e=process.env;if((e.PRODUCER_RUN_ID||e.PRODUCER_SOURCE_SHA)&&(e.ARTIFACT!=="rust"||!/^[1-9][0-9]{0,19}$/.test(e.PRODUCER_RUN_ID)||!/^[a-f0-9]{40}$/.test(e.PRODUCER_SOURCE_SHA)))throw Error("Rust npm replay requires the exact producer run and source");require("fs").writeFileSync("build-request.json", JSON.stringify({sourceRepository:"Simon-He95/best-agent",sourceSha:process.env.REQUEST_SHA,version:process.env.REQUEST_VERSION})+"\n")'
+        run: node -e 'require("fs").writeFileSync("build-request.json", JSON.stringify({sourceRepository:"Simon-He95/best-agent",sourceSha:process.env.REQUEST_SHA,version:process.env.REQUEST_VERSION})+"\n")'
       - id: request
         run: node build.mjs request
-      - run: node build.mjs prepare
-        if: inputs.artifact == 'sea'
-        env:
-          GH_TOKEN: ${{ github.token }}
-  build:
+
+  verify:
     needs: prepare
-    if: inputs.producer_run_id == ''
-    permissions:
-      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -121,66 +92,22 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: source/.nvmrc
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.12"
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29
+        with:
+          version: "0.17.1"
+          use-cache: false
       - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
         if: runner.os == 'Windows'
         with:
           arch: ${{ matrix.target == 'win32-arm64' && 'amd64_arm64' || 'x64' }}
-      - uses: dtolnay/rust-toolchain@1.84.0
-        if: runner.os != 'Windows' && inputs.artifact == 'sea'
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
-        if: inputs.artifact == 'rust'
         with:
           toolchain: 1.98.1-${{ matrix.rust_host }}
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
-        if: inputs.artifact == 'rust'
-        with:
-          python-version: '3.12'
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29
-        if: inputs.artifact == 'rust'
-        with:
-          version: '0.17.1'
-          use-cache: false
-      - name: Compare isolated TUI cost on a dedicated runner
-        if: inputs.artifact == 'sea' && inputs.measure_tui_cost && matrix.target == 'darwin-arm64'
-        shell: bash
-        env:
-          REQUEST_SHA: ${{ inputs.source_sha }}
-          RECIPIENT_KEY: ${{ inputs.evidence_recipient_key }}
-        run: |
-          node <<'JS'
-          const fs = require('node:fs');
-          const { spawnSync } = require('node:child_process');
-          fs.mkdirSync('source/.tmp/tui-cost', { recursive: true });
-          const result = spawnSync(process.execPath, ['source/scripts/experiments/tui-process-isolation/ci-compare.mjs'], { encoding: 'utf8', maxBuffer: 1048576 });
-          fs.writeFileSync('source/.tmp/tui-cost/bootstrap.log', String(result.stdout || '') + String(result.stderr || ''));
-          console.log('Private paired experiment exit:', result.status);
-          process.exit(result.status === 0 ? 0 : 1);
-          JS
-      - name: Preserve sanitized measurements and encrypted raw evidence
-        if: always() && inputs.artifact == 'sea' && inputs.measure_tui_cost && matrix.target == 'darwin-arm64'
-        uses: actions/upload-artifact@v4
-        with:
-          name: tui-cost-evidence
-          path: |
-            source/.tmp/tui-cost/summary.json
-            source/.tmp/tui-cost/evidence.sealed.json
-          retention-days: 7
-          if-no-files-found: error
-      - run: node source/scripts/public-distribution/build.mjs build ${{ matrix.target }}
-        if: inputs.artifact == 'sea'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BUILD_ENCRYPTION_KEY: ${{ secrets.BUILD_ENCRYPTION_KEY }}
-      - name: Preserve encrypted diagnostics after failure
-        if: failure() && inputs.artifact == 'sea'
-        uses: actions/upload-artifact@v4
-        with:
-          name: native-diagnostics-${{ matrix.target }}
-          path: output/${{ matrix.target }}.log.enc
-          retention-days: 1
-          if-no-files-found: ignore
       - name: Locate the Windows MSVC linker
-        if: inputs.artifact == 'rust' && runner.os == 'Windows'
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           if (!$env:VCToolsInstallDir) { throw 'Visual Studio tools were not activated.' }
@@ -189,8 +116,7 @@ jobs:
             Select-Object -First 1
           if (!$link) { throw 'MSVC link.exe is missing from the developer environment.' }
           "RUST_MSVC_BIN=$([IO.Path]::GetDirectoryName($link.Source))" >> $env:GITHUB_ENV
-      - name: Verify the installed Rust archive
-        if: inputs.artifact == 'rust'
+      - name: Build and replay the installed archive
         shell: bash
         run: |
           if [[ "$RUNNER_OS" == Windows ]]; then
@@ -198,15 +124,13 @@ jobs:
             export PATH="$msvc_bin:$PATH"
             test "$(type -P link.exe)" = "$msvc_bin/link.exe"
           fi
-          node source/scripts/public-distribution/build.mjs rust-verify ${{ matrix.target }}
+          node build.mjs verify ${{ matrix.target }}
         env:
           BUILD_ENCRYPTION_KEY: ${{ secrets.BUILD_ENCRYPTION_KEY }}
-          GH_TOKEN: ${{ github.token }}
-          RUST_CLASSIC_SSH_KEY: ${{ secrets.RUST_CLASSIC_SSH_KEY }}
           RUSTUP_TOOLCHAIN: 1.98.1-${{ matrix.rust_host }}
-      - name: Preserve encrypted Rust archives and verification evidence
-        if: always() && inputs.artifact == 'rust'
-        uses: actions/upload-artifact@v4
+      - name: Preserve encrypted archives and verification evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: rust-verification-${{ matrix.target }}
           path: |
@@ -216,138 +140,4 @@ jobs:
             output/${{ matrix.target }}.log.enc
           retention-days: 1
           compression-level: 0
-          if-no-files-found: ignore
-
-  distribute:
-    needs: [prepare, build]
-    if: inputs.artifact == 'sea'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - name: Write isolated verification request
-        shell: bash
-        env:
-          REQUEST_SHA: ${{ inputs.source_sha }}
-          REQUEST_VERSION: ${{ inputs.version }}
-        run: node -e 'require("fs").writeFileSync("build-request.json", JSON.stringify({sourceRepository:"Simon-He95/best-agent",sourceSha:process.env.REQUEST_SHA,version:process.env.REQUEST_VERSION})+"\n")'
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          repository: Simon-He95/best-agent
-          ref: ${{ needs.prepare.outputs.sha }}
-          ssh-key: ${{ secrets.SOURCE_SSH_KEY }}
-          persist-credentials: false
-          path: source
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version-file: source/.nvmrc
-      - run: node source/scripts/public-distribution/build.mjs verify
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BUILD_ENCRYPTION_KEY: ${{ secrets.BUILD_ENCRYPTION_KEY }}
-
-  stage-rust-npm:
-    needs: prepare
-    if: inputs.artifact == 'rust' && inputs.producer_run_id != ''
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          repository: Simon-He95/best-agent
-          ref: ${{ needs.prepare.outputs.sha }}
-          ssh-key: ${{ secrets.SOURCE_SSH_KEY }}
-          persist-credentials: false
-          path: source
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version-file: source/.nvmrc
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
-        with:
-          python-version: "3.12"
-      - name: Stage npm packages from the exact encrypted Rust archives
-        run: node source/scripts/public-distribution/ci-rust-npm-replay.mjs stage
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BUILD_ENCRYPTION_KEY: ${{ secrets.BUILD_ENCRYPTION_KEY }}
-          PRODUCER_RUN_ID: ${{ inputs.producer_run_id }}
-          PRODUCER_SOURCE_SHA: ${{ inputs.producer_source_sha }}
-          REQUEST_VERSION: ${{ inputs.version }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: rust-npm-windows-candidate
-          path: output/rust-npm-candidate/*.enc
-          retention-days: 1
-          compression-level: 0
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: rust-npm-verification-stage
-          path: output/rust-npm-stage.log.enc
-          retention-days: 1
-          if-no-files-found: ignore
-
-  replay-rust-npm:
-    needs: [prepare, stage-rust-npm]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: win32-arm64
-            arch: arm64
-            runner: windows-11-arm
-          - target: win32-x64
-            arch: x64
-            runner: windows-2025
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - name: Write the exact verifier checkout request
-        env:
-          REQUEST_SHA: ${{ needs.prepare.outputs.sha }}
-          REQUEST_VERSION: ${{ inputs.version }}
-        run: node -e 'require("fs").writeFileSync("build-request.json", JSON.stringify({sourceRepository:"Simon-He95/best-agent",sourceSha:process.env.REQUEST_SHA,version:process.env.REQUEST_VERSION}))'
-      - name: Check out Windows verifier with a private-key ACL
-        run: node build.mjs checkout ${{ matrix.target }}
-        env:
-          SOURCE_SSH_KEY: ${{ secrets.SOURCE_SSH_KEY }}
-          BUILD_ENCRYPTION_KEY: ${{ secrets.BUILD_ENCRYPTION_KEY }}
-          GH_TOKEN: ${{ github.token }}
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version-file: source/.nvmrc
-          architecture: ${{ matrix.arch }}
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: rust-npm-windows-candidate
-          path: output/rust-npm-candidate
-      - name: Replay offline npm installation, aliases and ConPTY
-        run: node source/scripts/public-distribution/ci-rust-npm-replay.mjs replay ${{ matrix.target }}
-        env:
-          BUILD_ENCRYPTION_KEY: ${{ secrets.BUILD_ENCRYPTION_KEY }}
-          PRODUCER_RUN_ID: ${{ inputs.producer_run_id }}
-          PRODUCER_SOURCE_SHA: ${{ inputs.producer_source_sha }}
-          REQUEST_VERSION: ${{ inputs.version }}
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: rust-npm-verification-${{ matrix.target }}
-          path: |
-            output/rust-npm-${{ matrix.target }}.receipt.enc
-            output/rust-npm-${{ matrix.target }}.log.enc
-            output/${{ matrix.target }}.log.enc
-          retention-days: 1
           if-no-files-found: ignore

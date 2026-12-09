@@ -2,7 +2,6 @@ import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { request as requestHttps } from "node:https";
-import { pathToFileURL } from "node:url";
 import { join } from "node:path";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,8 +25,15 @@ let ordinal=0;
 const firstTags=new Set();
 const digest=x=>createHash("sha256").update(JSON.stringify(x)).digest("hex");
 if (!repo || !marker) throw new Error("Set FH_REPO and FH_OAUTH_REPRO_PROXY_KEY.");
-const fromRepo = (path) => import(pathToFileURL(repo + "/" + path).href);
-const { projectDimOAuthTransportHeaders } = await fromRepo("packages/model-binding-ai-sdk/dist/index.js");
+// The relay speaks the same closed Dim transport identity the product sends: this sets the
+// protocol's own two headers and nothing else.
+const dimHeaders = (source) => {
+  const headers = new Headers(source);
+  const version = process.env.BEST_AGENT_VERSION?.trim() || "dev";
+  headers.set("User-Agent", `DimAgent/${version}`);
+  headers.set("X-Title", "DimCode");
+  return headers;
+};
 const session = JSON.parse(process.env.FH_DIM_OAUTH_SESSION ?? "{}");
 if (!session.access || !session.baseUrl || !(session.expires > Date.now() + 7 * 3600000)) {
   throw new Error("OAuth access session is missing or expires before the CI budget");
@@ -156,7 +162,7 @@ const server = createServer(async (request, response) => {
     const upstream = await new Promise((resolve, reject) => {
       const outbound = requestHttps(target, {
         method: "POST",
-        headers: Object.fromEntries(projectDimOAuthTransportHeaders({
+        headers: Object.fromEntries(dimHeaders({
           "Content-Type": "application/json",
           "Content-Length": String(body.length),
           Authorization: "Bearer " + credential.access,

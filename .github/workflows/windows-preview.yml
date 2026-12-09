@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       version:
-        description: Matching source package version
+        description: Matching `apps/native-tui/VERSION`
         required: true
         type: string
       recipient_key:
@@ -22,7 +22,7 @@ jobs:
   preview:
     if: github.ref == 'refs/heads/main'
     runs-on: windows-2025
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -41,43 +41,56 @@ jobs:
           GH_TOKEN: ${{ github.token }}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version-file: source/.nvmrc
+          node-version: 24.15.0
       - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
         with:
           arch: x64
-      - name: Install and build the exact source
-        working-directory: source
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: 1.98.1
+      - name: Confirm the requested version
         shell: pwsh
         run: |
-          corepack enable
-          corepack install
-          pnpm install --frozen-lockfile
-          pnpm build
+          $version = (Get-Content source/apps/native-tui/VERSION -Raw).Trim()
+          if ($version -ne "${{ inputs.version }}") { throw "Source version does not match the request." }
       - name: Select an installed Chromium
         id: browser
         shell: pwsh
         run: |
           $paths = @(
-            "C:\Program Files\Google\Chrome\Application\chrome.exe",
-            "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+            "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
+            "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
+            "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
           )
           $browser = $paths | Where-Object { Test-Path $_ } | Select-Object -First 1
           if (!$browser) { throw "No installed Chromium browser was found." }
           "path=$browser" >> $env:GITHUB_OUTPUT
-      - name: Run real Chromium preview tests
+          (Get-Item -LiteralPath $browser).VersionInfo.FileVersion
+      - name: Real Chromium preview contracts
         working-directory: source
         shell: pwsh
         env:
-          BEST_AGENT_PREVIEW_BROWSER: ${{ steps.browser.outputs.path }}
+          BEST_AGENT_PREVIEW_TEST_BROWSER: ${{ steps.browser.outputs.path }}
+          CARGO_TARGET_DIR: ${{ runner.temp }}/preview-target
         run: |
-          pnpm exec vitest run packages/artifact-preview/tests/native.test.ts apps/cli/test/v3-artifact-preview.test.ts *> preview.log
+          cargo test --locked --release --manifest-path packages/artifact-preview/rust/Cargo.toml --lib -- --ignored --test-threads=1 --nocapture *> preview.log
           $code = $LASTEXITCODE
           if ($code -eq 0) {
-            "Windows Chromium preview tests passed."
+            "Windows Chromium preview contracts passed."
           } else {
-            Get-Content preview.log | Select-Object -Last 40
+            Get-Content preview.log | Select-Object -Last 60
             exit $code
           }
+      - name: Workspace text and process owner contracts
+        working-directory: source
+        shell: pwsh
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/preview-target
+        run: |
+          cargo test --locked --manifest-path packages/sandbox-host/native/read-helper/Cargo.toml --lib --test patch_worker --test external_workspace *>> preview.log
+          if ($LASTEXITCODE -ne 0) { Get-Content preview.log | Select-Object -Last 60; exit 1 }
+          cargo test --locked --manifest-path packages/external-process-service/rust/Cargo.toml --lib --test windows_process *>> preview.log
+          if ($LASTEXITCODE -ne 0) { Get-Content preview.log | Select-Object -Last 60; exit 1 }
       - name: Seal the preview log
         if: always()
         working-directory: source

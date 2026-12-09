@@ -222,16 +222,6 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/frontier/venv"
           "$RUNNER_TEMP/frontier/venv/bin/pip" install 'harbor==0.14.0'
           corepack enable
-      # relay.mjs imports the runner's own model-binding projection, so the JavaScript packages
-      # this checkout provides have to exist even though the candidate is the native binary.
-      # Without them the relay exits before it listens and every task fails at the same line.
-      - name: Build the JavaScript packages the relay imports
-        run: |
-          cd source
-          corepack install
-          pnpm install --frozen-lockfile
-          pnpm exec tsc -b packages/model-binding-ai-sdk --pretty false
-          test -f packages/model-binding-ai-sdk/dist/index.js
       - name: Resolve the native candidate
         run: |
           archive=$(find "$RUNNER_TEMP/frontier/native" -name '*.tar.gz' -type f -print -quit)

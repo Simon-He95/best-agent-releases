@@ -2,7 +2,9 @@ name: Build standalone TUI
 on:
   push:
     branches: [main]
-    paths: [build-request.json, build.mjs, .github/workflows/build.yml]
+    # Only an explicit request starts a release. Editing the build tooling must not rebuild
+    # whatever request happens to be checked in.
+    paths: [build-request.json]
   workflow_dispatch:
 permissions:
   contents: read
@@ -47,7 +49,7 @@ jobs:
           - target: win32-x64
             runner: windows-2025
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -70,16 +72,33 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: source/.nvmrc
+      # pack-cli-native.py reads Cargo.lock with tomllib and drives zig for the OpenTUI library.
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.12"
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29
+        with:
+          version: "0.17.1"
+          use-cache: false
       - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
         if: runner.os == 'Windows'
         with:
           arch: ${{ matrix.target == 'win32-arm64' && 'amd64_arm64' || 'x64' }}
-      - uses: dtolnay/rust-toolchain@1.98.1
-        if: runner.os != 'Windows'
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: 1.98.1
       - run: node build.mjs build ${{ matrix.target }}
         env:
           GH_TOKEN: ${{ github.token }}
           BUILD_ENCRYPTION_KEY: ${{ secrets.BUILD_ENCRYPTION_KEY }}
+      - name: Preserve encrypted diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: build-diagnostics-${{ matrix.target }}
+          path: output/*.log.enc
+          retention-days: 1
+          if-no-files-found: ignore
   source-gate:
     needs: prepare
     runs-on: macos-15
@@ -97,14 +116,26 @@ jobs:
           ssh-key: ${{ secrets.SOURCE_SSH_KEY }}
           persist-credentials: false
           path: source
+          # The changed-file format check resolves its base against origin/main.
+          fetch-depth: 0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: source/.nvmrc
-      - uses: dtolnay/rust-toolchain@1.98.1
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: 1.98.1
       - run: node build.mjs gate
         env:
           GH_TOKEN: ${{ github.token }}
           BUILD_ENCRYPTION_KEY: ${{ secrets.BUILD_ENCRYPTION_KEY }}
+      - name: Preserve encrypted diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: source-gate-diagnostics
+          path: output/*.log.enc
+          retention-days: 1
+          if-no-files-found: ignore
   distribute:
     needs: [prepare, build, source-gate]
     runs-on: ubuntu-24.04
@@ -115,17 +146,18 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          repository: Simon-He95/best-agent
-          ref: ${{ needs.prepare.outputs.sha }}
-          ssh-key: ${{ secrets.SOURCE_SSH_KEY }}
-          persist-credentials: false
-          path: source
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version-file: source/.nvmrc
+          node-version: 24.15.0
       - run: node build.mjs assemble
         env:
           GH_TOKEN: ${{ github.token }}
           BUILD_ENCRYPTION_KEY: ${{ secrets.BUILD_ENCRYPTION_KEY }}
+      - name: Preserve encrypted diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: assemble-diagnostics
+          path: output/*.log.enc
+          retention-days: 1
+          if-no-files-found: ignore

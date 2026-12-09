@@ -1183,13 +1183,17 @@ function preserveFailureLog() {
   return name;
 }
 
-main().catch((error) => {
-  console.error(error.message);
-  try {
-    const name = preserveFailureLog();
-    if (name) console.error(`Encrypted diagnostics: output/${name}`);
-  } catch {
-    console.error("Encrypted diagnostics could not be written; inspect this runner before retrying.");
-  }
-  process.exitCode = 1;
-});
+// `native-diagnostics.mjs` imports the envelope helpers from this module, so the driver only runs
+// when this file is the process entry point.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((error) => {
+    console.error(error.message);
+    try {
+      const name = preserveFailureLog();
+      if (name) console.error(`Encrypted diagnostics: output/${name}`);
+    } catch {
+      console.error("Encrypted diagnostics could not be written; inspect this runner before retrying.");
+    }
+    process.exitCode = 1;
+  });
+}

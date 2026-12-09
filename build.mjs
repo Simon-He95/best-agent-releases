@@ -335,6 +335,7 @@ function main() {
         request.tag,
         "--repo",
         process.env.GITHUB_REPOSITORY,
+        "--clobber",
         "--dir",
         downloads,
       ]),

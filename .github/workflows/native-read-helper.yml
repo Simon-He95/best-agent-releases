@@ -11,11 +11,19 @@ on:
         description: Matching `apps/native-tui/VERSION`
         required: true
         type: string
+      producer_run_id:
+        description: Successful six-platform run to reuse for the Windows npm replay
+        required: false
+        type: string
+      producer_source_sha:
+        description: Exact source commit of that producer run
+        required: false
+        type: string
 permissions:
   contents: read
 
 concurrency:
-  group: native-verification-${{ inputs.source_sha }}
+  group: native-verification-${{ inputs.source_sha }}-${{ inputs.producer_run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -35,11 +43,22 @@ jobs:
           REQUEST_SHA: ${{ inputs.source_sha }}
           REQUEST_VERSION: ${{ inputs.version }}
         run: node -e 'require("fs").writeFileSync("build-request.json", JSON.stringify({sourceRepository:"Simon-He95/best-agent",sourceSha:process.env.REQUEST_SHA,version:process.env.REQUEST_VERSION})+"\n")'
+      - name: Validate the replay pair
+        shell: bash
+        env:
+          PRODUCER_RUN_ID: ${{ inputs.producer_run_id }}
+          PRODUCER_SOURCE_SHA: ${{ inputs.producer_source_sha }}
+        run: |
+          if [[ -z "$PRODUCER_RUN_ID" && -z "$PRODUCER_SOURCE_SHA" ]]; then exit 0; fi
+          [[ "$PRODUCER_RUN_ID" =~ ^[1-9][0-9]{0,19}$ ]] || { echo "producer_run_id is invalid" >&2; exit 1; }
+          [[ "$PRODUCER_SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]] || { echo "producer_source_sha is invalid" >&2; exit 1; }
       - id: request
         run: node build.mjs request
 
-  verify:
+  build:
+    name: build (${{ matrix.target }}, ${{ matrix.runner }})
     needs: prepare
+    if: inputs.producer_run_id == ''
     strategy:
       fail-fast: false
       matrix:
@@ -124,9 +143,10 @@ jobs:
             export PATH="$msvc_bin:$PATH"
             test "$(type -P link.exe)" = "$msvc_bin/link.exe"
           fi
-          node build.mjs verify ${{ matrix.target }}
+          node build.mjs rust-verify ${{ matrix.target }}
         env:
           BUILD_ENCRYPTION_KEY: ${{ secrets.BUILD_ENCRYPTION_KEY }}
+          RUST_CLASSIC_SSH_KEY: ${{ secrets.RUST_CLASSIC_SSH_KEY }}
           RUSTUP_TOOLCHAIN: 1.98.1-${{ matrix.rust_host }}
       - name: Preserve encrypted archives and verification evidence
         if: always()
@@ -140,4 +160,106 @@ jobs:
             output/${{ matrix.target }}.log.enc
           retention-days: 1
           compression-level: 0
+          if-no-files-found: ignore
+
+  stage-rust-npm:
+    name: stage-rust-npm
+    needs: prepare
+    if: inputs.producer_run_id != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: Simon-He95/best-agent
+          ref: ${{ needs.prepare.outputs.sha }}
+          ssh-key: ${{ secrets.SOURCE_SSH_KEY }}
+          persist-credentials: false
+          path: source
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: source/.nvmrc
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.12"
+      - name: Stage npm packages from the exact encrypted archives
+        run: node source/scripts/public-distribution/ci-rust-npm-replay.mjs stage
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_ENCRYPTION_KEY: ${{ secrets.BUILD_ENCRYPTION_KEY }}
+          PRODUCER_RUN_ID: ${{ inputs.producer_run_id }}
+          PRODUCER_SOURCE_SHA: ${{ inputs.producer_source_sha }}
+          REQUEST_VERSION: ${{ inputs.version }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rust-npm-windows-candidate
+          path: output/rust-npm-candidate/*.enc
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: rust-npm-verification-stage
+          path: output/rust-npm-stage.log.enc
+          retention-days: 1
+          if-no-files-found: ignore
+
+  replay-rust-npm:
+    name: replay-rust-npm (${{ matrix.target }}, ${{ matrix.runner }})
+    needs: [prepare, stage-rust-npm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: win32-arm64
+            arch: arm64
+            runner: windows-11-arm
+          - target: win32-x64
+            arch: x64
+            runner: windows-2025
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Write the exact verifier checkout request
+        env:
+          REQUEST_SHA: ${{ needs.prepare.outputs.sha }}
+          REQUEST_VERSION: ${{ inputs.version }}
+        run: node -e 'require("fs").writeFileSync("build-request.json", JSON.stringify({sourceRepository:"Simon-He95/best-agent",sourceSha:process.env.REQUEST_SHA,version:process.env.REQUEST_VERSION}))'
+      - name: Check out Windows verifier with a private-key ACL
+        run: node build.mjs checkout ${{ matrix.target }}
+        env:
+          SOURCE_SSH_KEY: ${{ secrets.SOURCE_SSH_KEY }}
+          BUILD_ENCRYPTION_KEY: ${{ secrets.BUILD_ENCRYPTION_KEY }}
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: source/.nvmrc
+          architecture: ${{ matrix.arch }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: rust-npm-windows-candidate
+          path: output/rust-npm-candidate
+      - name: Replay offline npm installation, aliases and ConPTY
+        run: node source/scripts/public-distribution/ci-rust-npm-replay.mjs replay ${{ matrix.target }}
+        env:
+          BUILD_ENCRYPTION_KEY: ${{ secrets.BUILD_ENCRYPTION_KEY }}
+          PRODUCER_RUN_ID: ${{ inputs.producer_run_id }}
+          PRODUCER_SOURCE_SHA: ${{ inputs.producer_source_sha }}
+          REQUEST_VERSION: ${{ inputs.version }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: rust-npm-verification-${{ matrix.target }}
+          path: |
+            output/rust-npm-${{ matrix.target }}.receipt.enc
+            output/rust-npm-${{ matrix.target }}.log.enc
+            output/${{ matrix.target }}.log.enc
+          retention-days: 1
           if-no-files-found: ignore

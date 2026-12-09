@@ -22,7 +22,6 @@ const appended = arm.append_instruction
   ? readFileSync(join(folder, arm.append_instruction), "utf8").trim()
   : null;
 
-const path = join(process.env.FH_ROOT, "runtime/lib/node_modules/@best-agent/cli/dist/index.js");
 if (process.env.FH_RUNTIME === "native") {
   // The native binary compiles the pinned short instruction into its headless entry. The arm
   // changes only metadata here; the candidate archive is the immutable runtime being measured.
@@ -40,6 +39,7 @@ if (process.env.FH_RUNTIME === "native") {
   }));
   process.exit(0);
 }
+const path = join(process.env.FH_ROOT, "runtime/lib/node_modules/@best-agent/cli/dist/index.js");
 if (appended) {
   // The bundle path rewrites the one pinned string; it has nowhere to put a second instruction, so
   // an arm that declares one is refused rather than measured with the rule silently missing.

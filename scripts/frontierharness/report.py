@@ -100,7 +100,16 @@ for path in sorted((root / "raw/jobs").glob("*/*/result.json")):
         if b"curl: (18)" in tail and b"uvx: command not found" in tail:
             outcome = "infra"
             exception = "VerifierBootstrapDownloadFailed"
+    peak = path.parent / "agent/resident.kib"
+    sample = peak.read_bytes().split() if not peak.is_symlink() and peak.is_file() and peak.stat().st_size <= 64 else []
+    if len(sample) != 3 or not all(n.isdigit() and len(n) <= 12 for n in sample):
+        sample = [None, None, None]
+    else:
+        sample = list(map(int, sample))
     rows.append({
+        "cli_peak_rss_kib": sample[0],
+        "cli_children_peak_rss_kib": sample[1],
+        "cli_combined_peak_rss_kib": sample[2],
         "task": result["task_name"], "profile": profile["profile"], "outcome": outcome,
         "arm": arm,
         "root_terminals": "|".join(terminal for _, terminal in terminal_runs),

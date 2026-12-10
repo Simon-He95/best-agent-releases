@@ -4,6 +4,10 @@ run-name: FrontierHarness v1.1 native / ${{ inputs.label }}
 on:
   workflow_dispatch:
     inputs:
+      validate_only:
+        description: Check Linux telemetry and the task plan without building or using a model
+        type: boolean
+        default: false
       source_sha:
         description: Exact private source commit
         required: true
@@ -55,6 +59,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Check Linux resident memory observations
+        run: |
+          rustc --edition 2021 --test scripts/frontierharness/native-loopback-proxy.rs -o "$RUNNER_TEMP/observer-test"
+          "$RUNNER_TEMP/observer-test"
       - id: plan
         name: Plan the native task board
         env:
@@ -66,6 +74,7 @@ jobs:
         run: python3 scripts/frontierharness/plan-pairs.py
 
   build:
+    if: inputs.validate_only == false
     needs: plan
     # 22.04 keeps the shipped binary's glibc floor at 2.35. The task images are older Ubuntu
     # releases, and the candidate has to run inside them.
@@ -135,6 +144,7 @@ jobs:
   # chain belongs to this repository; the concurrency group keeps two runs from
   # spending each other's rotation.
   relay-session:
+    if: inputs.validate_only == false
     name: relay session
     needs: plan
     runs-on: ubuntu-24.04
@@ -281,7 +291,7 @@ jobs:
   publish:
     name: publish / native scores to bench-results
     needs: benchmark
-    if: always() && needs.benchmark.result != 'cancelled'
+    if: always() && inputs.validate_only == false && needs.benchmark.result != 'cancelled' && needs.benchmark.result != 'skipped'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

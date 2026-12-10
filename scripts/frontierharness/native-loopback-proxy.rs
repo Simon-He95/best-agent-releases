@@ -1,3 +1,5 @@
+mod resident;
+
 use std::env;
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
@@ -20,6 +22,7 @@ fn main() -> io::Result<()> {
     let listen = args.next().ok_or_else(|| io::Error::other("listen address required"))?;
     let target = args.next().ok_or_else(|| io::Error::other("target address required"))?;
     let listener = TcpListener::bind(&listen)?;
+    resident::start();
     for stream in listener.incoming() {
         let stream = match stream {
             Ok(stream) => stream,

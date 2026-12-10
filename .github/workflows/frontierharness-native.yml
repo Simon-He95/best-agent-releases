@@ -108,7 +108,7 @@ jobs:
           set -o pipefail
           mkdir -p "$FH_ROOT"
           test "$(git -C source rev-parse HEAD)" = "$SOURCE_SHA"
-          bash scripts/frontierharness/build-native.sh 2>&1 | tee "$FH_ROOT/native-build.log"
+          bash scripts/frontierharness/build-native.sh >"$FH_ROOT/native-build.log" 2>&1
           ls -l "$FH_ROOT/native"
       - name: Encrypt build diagnostics
         if: failure()
@@ -214,6 +214,15 @@ jobs:
         with:
           name: native-candidate
           path: ${{ runner.temp }}/frontier/native
+      - name: Pin the Harbor adapter independently of the Rust candidate
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Simon-He95/best-agent
+          ref: 5c5078d0a54becf3ebbdee046c5dc325ab0117e4
+          ssh-key: ${{ secrets.SOURCE_SSH_KEY }}
+          persist-credentials: false
+          sparse-checkout: benchmarks/frontierharness/agents
+          path: adapter
       - name: Install benchmark dependencies
         run: |
           mkdir -p "$RUNNER_TEMP/frontier/raw" "$RUNNER_TEMP/frontier/report"
@@ -239,6 +248,7 @@ jobs:
           FH_ROOT: ${{ runner.temp }}/frontier-native
         run: |
           mkdir -p "$FH_ROOT/raw" "$FH_ROOT/report"
+          ln -s "$PWD/adapter/benchmarks" "$PWD/source/benchmarks"
           ln -s "$RUNNER_TEMP/frontier/venv" "$FH_ROOT/venv"
           node scripts/frontierharness/prepare-profile.mjs >"$FH_ROOT/raw/profile.log" 2>&1
           bash scripts/frontierharness/run.sh

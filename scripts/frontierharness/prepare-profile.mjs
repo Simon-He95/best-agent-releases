@@ -34,7 +34,7 @@ if (process.env.FH_RUNTIME === "native") {
       ? { append_instruction_sha256: createHash("sha256").update(JSON.stringify(appended)).digest("hex") }
       : {}),
     runtime: "native",
-    tool_count: 25,
+    tool_count: arm.tool_count ?? 25,
     binary_sha256: process.env.FH_NATIVE_SHA256 || "",
   }));
   process.exit(0);

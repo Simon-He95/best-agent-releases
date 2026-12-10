@@ -52,5 +52,76 @@
     "output_cap": 32768,
     "effort": "max",
     "append_instruction": "prompt-turn.txt"
+  },
+  "cm-normal": {
+    "instruction": "short.txt",
+    "output_cap": 32768,
+    "effort": "max",
+    "native_tools": [
+      "subagent",
+      "current_time",
+      "todowrite"
+    ],
+    "tool_count": 22
+  },
+  "cm-codex": {
+    "instruction": "short.txt",
+    "output_cap": 32768,
+    "effort": "max",
+    "native_tools": [
+      "subagent",
+      "current_time",
+      "todowrite",
+      "pure-code-mode-codex"
+    ],
+    "tool_count": 3
+  },
+  "cm-dim": {
+    "instruction": "short.txt",
+    "output_cap": 32768,
+    "effort": "max",
+    "native_tools": [
+      "subagent",
+      "current_time",
+      "todowrite",
+      "pure-code-mode-dim"
+    ],
+    "tool_count": 3
+  },
+  "cm-codex-dim": {
+    "instruction": "short.txt",
+    "output_cap": 32768,
+    "effort": "max",
+    "native_tools": [
+      "subagent",
+      "current_time",
+      "todowrite",
+      "pure-code-mode-codex-dim"
+    ],
+    "tool_count": 3
+  },
+  "cm-claude": {
+    "instruction": "short.txt",
+    "output_cap": 32768,
+    "effort": "max",
+    "native_tools": [
+      "subagent",
+      "current_time",
+      "todowrite",
+      "pure-code-mode-claude"
+    ],
+    "tool_count": 3
+  },
+  "cm-dim-codex": {
+    "instruction": "short.txt",
+    "output_cap": 32768,
+    "effort": "max",
+    "native_tools": [
+      "subagent",
+      "current_time",
+      "todowrite",
+      "pure-code-mode-dim-codex"
+    ],
+    "tool_count": 3
   }
 }

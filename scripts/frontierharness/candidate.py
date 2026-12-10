@@ -269,7 +269,7 @@ console.log(Array.from(Buffer.from(row[2],"hex")).reverse().join("."));
             # The rule follows the pinned behavior text rather than replacing it, so the first
             # instruction the ledger records is unchanged and report.py keeps its assertion.
             flags.extend(("--system-prompt", rule))
-        for tool in NATIVE_TOOLS:
+        for tool in ARMS[os.environ["FH_PROFILE"]].get("native_tools", NATIVE_TOOLS):
             flags.extend(("--tool", tool))
         if not self._base_instructions:
             flags.append("--no-base-instructions")

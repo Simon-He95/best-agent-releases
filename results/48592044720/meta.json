@@ -1,0 +1,11 @@
+{
+  "label": "cm-codex-dim-6875808-01",
+  "profiles": [
+    "cm-codex-dim"
+  ],
+  "repository": "Simon-He95/best-agent-releases",
+  "run_id": "48592044720",
+  "run_url": "https://github.com/Simon-He95/best-agent-releases/actions/runs/48592044720",
+  "source_sha": "6875808a887b395f21405405f8c66e7bf9fd3279",
+  "workflow_ref": "Simon-He95/best-agent-releases/.github/workflows/frontierharness-native.yml@refs/heads/codex/pure-mode-comparison"
+}

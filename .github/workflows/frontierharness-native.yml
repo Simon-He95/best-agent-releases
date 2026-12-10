@@ -50,6 +50,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check-writer:
+    if: inputs.validate_only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Verify access to the Actions public key without spending a refresh token
+        env:
+          GH_TOKEN: ${{ secrets.FH_SECRET_WRITER }}
+        run: gh api "repos/$GITHUB_REPOSITORY/actions/secrets/public-key" --silent
+
   plan:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

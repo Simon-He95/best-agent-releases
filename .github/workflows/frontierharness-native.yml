@@ -76,7 +76,7 @@ jobs:
       - name: Require the source used by the comparison producer
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
-        run: test "$SOURCE_SHA" = 301d0174bc8f1967382b0ee7a14b412008179fca
+        run: test "$SOURCE_SHA" = 24fdf8035854bccfe99607cb6ce9801d8ec451d0
       - id: plan
         name: Plan the native task board
         env:
@@ -143,7 +143,7 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: native-candidate
-          run-id: 48687799580
+          run-id: 48688735466
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/frontier/native
       - name: Pin the Harbor adapter independently of the Rust candidate

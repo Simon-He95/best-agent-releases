@@ -1,0 +1,11 @@
+{
+  "label": "r2-full-pilot-301d0174",
+  "profiles": [
+    "cm-full"
+  ],
+  "repository": "Simon-He95/best-agent-releases",
+  "run_id": "48687799580",
+  "run_url": "https://github.com/Simon-He95/best-agent-releases/actions/runs/48687799580",
+  "source_sha": "301d0174bc8f1967382b0ee7a14b412008179fca",
+  "workflow_ref": "Simon-He95/best-agent-releases/.github/workflows/frontierharness-native.yml@refs/heads/codex/r2-comparison"
+}

@@ -30,9 +30,8 @@ This repository contains distribution tooling and final artifacts. Application s
 
 The tag is `cli-v<version>-<first 12 characters of the commit>`. A tag that is already published is never replaced: `prepare` refuses and the run stops. A failed host leaves the draft unpublished.
 
-Within each host, `scripts/pack-cli-native.py` fetches the OpenTUI source at the revision pinned in `Cargo.lock`, builds the native library with `zig`, builds `best-agent-rust` in release mode with `opentui/static`, and writes `best-agent-native-<version>-<target>.tar.gz` (or `.zip`) with a `.sha256` sidecar and a JSON receipt. The receipt names the archive, executable and notice digests, the OpenTUI revision and the Rust compiler. `apps/native-tui/tests/distribution.py` then installs the archive into an isolated prefix whose installer environment has no Node, verifies the exact archive members, exercises interrupted-install recovery, and replays a persisted tool turn on the packaged binary.
+Within each host, `scripts/pack-cli-native.py` fetches the OpenTUI source at the revision pinned in `Cargo.lock`, builds the native library with `zig`, builds `best-agent-rust` in release mode with `opentui/static`, and writes `best-agent-native-<version>-<target>.tar.gz` (or `.zip`) with a `.sha256` sidecar and a JSON receipt. The receipt names the archive, executable and notice digests, the OpenTUI revision and the Rust compiler. `apps/native-tui/tests/distribution.py` then installs the archive into an isolated prefix whose installer environment has no Node, verifies the exact archive members, checks the installed binary and license digests, and runs the installed commands with `--version` and `--help`.
 
-That is what the archive is checked for on each platform. The broader native terminal, PTY/ConPTY and provider replays stay in the private repository's `pnpm test:full`.
 
 ## Verification workflows
 
@@ -40,7 +39,6 @@ That is what the archive is checked for on each platform. The broader native ter
 
 `native-verify-artifacts.yml` re-checks an already published release. Supply the release `tag`, its `version` and the `source_sha` it was built from; each matching host downloads the archive and its receipt from that release and runs the installed-archive replay again. This needs a release produced by `build.yml`, because the receipt is part of the published assets.
 
-`windows-preview.yml` runs the Windows-only contracts on the exact private commit: real Chromium preview tests (`BEST_AGENT_PREVIEW_TEST_BROWSER`), the workspace text contracts of the native read helper, and the process-owner contracts. The combined log is sealed for an RSA recipient.
 
 ## Benchmarks
 
@@ -72,6 +70,8 @@ BUILD_ENCRYPTION_KEY=<key> node build.mjs decrypt /tmp/diagnostics/<target>.log.
 No source checkout, source map, raw log or internal report is uploaded as a public release asset.
 
 ## npm
+
+Dispatch `native-read-helper.yml` a second time with the six-platform producer run ID and source SHA to stage the seven npm packages. The Windows jobs install the packages offline and verify both aliases in cmd.exe and PowerShell.
 
 `publish.yml` remains for tags that already carry the seven npm tarballs produced by the earlier Rust npm pipeline. `build.yml` does not produce or publish npm packages, and no workflow publishes to npm unless a maintainer runs `publish.yml` with `dry_run=false` on such a tag.
 

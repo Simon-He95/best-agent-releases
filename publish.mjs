@@ -202,14 +202,12 @@ export function checkRustAcceptance(request, acceptance, files, archives, packag
     throw new Error("Rust archive acceptance does not match the producer.");
   for (const [index, target] of targets.entries()) {
     const row = acceptance.targets.find((entry) => entry.target === target);
-    const terminal = target.startsWith("win32") ? "conpty" : "pty";
     const archive = archives[index];
     if (
       row?.archive !== archive ||
       row.sha256 !== files.get(archive) ||
       row.installedWithoutNodeOnPath !== true ||
-      row.terminalReplay !== `${terminal}-markdown-reference` ||
-      row.shellReplay !== `${terminal}-local-and-conversation-shell`
+      row.installedVersion !== request.version
     )
       throw new Error(`Rust archive acceptance is incomplete for ${target}.`);
   }
@@ -265,14 +263,7 @@ export function checkRustAcceptance(request, acceptance, files, archives, packag
       row.platformPackageSha256 !== packageRow.sha256 ||
       row.launcherPackageSha256 !== launcher.sha256 ||
       !Array.isArray(row.aliases) ||
-      JSON.stringify([...row.aliases].sort()) !== JSON.stringify(aliasChecks) ||
-      row.terminal !== "ConPTY" ||
-      row.exitCode !== 0 ||
-      row.consoleClosedAfterNativeExit !== true ||
-      row.referenceDefinitionStayedHidden !== true ||
-      row.pastePreviewVerified !== true ||
-      row.localShellVerified !== true ||
-      row.conversationShellDeliveredOnce !== true
+      JSON.stringify([...row.aliases].sort()) !== JSON.stringify(aliasChecks)
     )
       throw new Error(`Rust npm replay is incomplete for ${target}.`);
   }

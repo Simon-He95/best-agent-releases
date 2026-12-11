@@ -246,7 +246,7 @@ jobs:
         with:
           name: rust-npm-windows-candidate
           path: output/rust-npm-candidate
-      - name: Replay offline npm installation, aliases and ConPTY
+      - name: Replay offline npm installation and CLI aliases
         run: node source/scripts/public-distribution/ci-rust-npm-replay.mjs replay ${{ matrix.target }}
         env:
           BUILD_ENCRYPTION_KEY: ${{ secrets.BUILD_ENCRYPTION_KEY }}

@@ -1,0 +1,11 @@
+{
+  "label": "r2-v1-24fdf803",
+  "profiles": [
+    "cm-v1"
+  ],
+  "repository": "Simon-He95/best-agent-releases",
+  "run_id": "48695714502",
+  "run_url": "https://github.com/Simon-He95/best-agent-releases/actions/runs/48695714502",
+  "source_sha": "24fdf8035854bccfe99607cb6ce9801d8ec451d0",
+  "workflow_ref": "Simon-He95/best-agent-releases/.github/workflows/frontierharness-native.yml@refs/heads/codex/r2-cohort"
+}

@@ -1,0 +1,11 @@
+{
+  "label": "guide-control-r1-deb87b28",
+  "profiles": [
+    "guide-control"
+  ],
+  "repository": "Simon-He95/best-agent-releases",
+  "run_id": "48752951105",
+  "run_url": "https://github.com/Simon-He95/best-agent-releases/actions/runs/48752951105",
+  "source_sha": "deb87b2859830d02c92d215c3244900ae08a8819",
+  "workflow_ref": "Simon-He95/best-agent-releases/.github/workflows/frontierharness-native.yml@refs/heads/codex/pure-guide-build"
+}

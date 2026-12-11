@@ -64,7 +64,7 @@
     ],
     "tool_count": 22
   },
-  "cm-codex": {
+  "cm-v1": {
     "instruction": "short.txt",
     "output_cap": 32768,
     "effort": "max",
@@ -72,11 +72,11 @@
       "subagent",
       "current_time",
       "todowrite",
-      "pure-code-mode-codex"
+      "pure-code-mode-v1"
     ],
     "tool_count": 3
   },
-  "cm-dim": {
+  "cm-prompt": {
     "instruction": "short.txt",
     "output_cap": 32768,
     "effort": "max",
@@ -84,11 +84,11 @@
       "subagent",
       "current_time",
       "todowrite",
-      "pure-code-mode-dim"
+      "pure-code-mode-prompt"
     ],
     "tool_count": 3
   },
-  "cm-codex-dim": {
+  "cm-quota": {
     "instruction": "short.txt",
     "output_cap": 32768,
     "effort": "max",
@@ -96,11 +96,11 @@
       "subagent",
       "current_time",
       "todowrite",
-      "pure-code-mode-codex-dim"
+      "pure-code-mode-quota"
     ],
     "tool_count": 3
   },
-  "cm-claude": {
+  "cm-foreground": {
     "instruction": "short.txt",
     "output_cap": 32768,
     "effort": "max",
@@ -108,11 +108,11 @@
       "subagent",
       "current_time",
       "todowrite",
-      "pure-code-mode-claude"
+      "pure-code-mode-foreground"
     ],
-    "tool_count": 3
+    "tool_count": 4
   },
-  "cm-dim-codex": {
+  "cm-full": {
     "instruction": "short.txt",
     "output_cap": 32768,
     "effort": "max",
@@ -120,8 +120,8 @@
       "subagent",
       "current_time",
       "todowrite",
-      "pure-code-mode-dim-codex"
+      "pure-code-mode"
     ],
-    "tool_count": 3
+    "tool_count": 4
   }
 }

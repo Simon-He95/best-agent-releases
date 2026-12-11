@@ -1,0 +1,11 @@
+{
+  "label": "guide-claude-r3-deb87b28",
+  "profiles": [
+    "guide-claude"
+  ],
+  "repository": "Simon-He95/best-agent-releases",
+  "run_id": "48755166463",
+  "run_url": "https://github.com/Simon-He95/best-agent-releases/actions/runs/48755166463",
+  "source_sha": "deb87b2859830d02c92d215c3244900ae08a8819",
+  "workflow_ref": "Simon-He95/best-agent-releases/.github/workflows/frontierharness-native.yml@refs/heads/codex/pure-guide-cohort"
+}

@@ -200,14 +200,20 @@ export function checkRustAcceptance(request, acceptance, files, archives, packag
     acceptance.targets.length !== targets.length
   )
     throw new Error("Rust archive acceptance does not match the producer.");
+  const legacy = acceptance.targets.every((row) => !Object.hasOwn(row, "installedVersion"));
   for (const [index, target] of targets.entries()) {
     const row = acceptance.targets.find((entry) => entry.target === target);
     const archive = archives[index];
+    const terminal = target.startsWith("win32") ? "conpty" : "pty";
+    const installed = legacy
+      ? row?.terminalReplay === `${terminal}-markdown-reference` &&
+        row?.shellReplay === `${terminal}-local-and-conversation-shell`
+      : row?.installedVersion === request.version;
     if (
       row?.archive !== archive ||
       row.sha256 !== files.get(archive) ||
       row.installedWithoutNodeOnPath !== true ||
-      row.installedVersion !== request.version
+      !installed
     )
       throw new Error(`Rust archive acceptance is incomplete for ${target}.`);
   }
@@ -266,6 +272,11 @@ export function checkRustAcceptance(request, acceptance, files, archives, packag
       JSON.stringify([...row.aliases].sort()) !== JSON.stringify(aliasChecks)
     )
       throw new Error(`Rust npm replay is incomplete for ${target}.`);
+    if (legacy && (
+      row.terminal !== "ConPTY" || row.exitCode !== 0 || row.consoleClosedAfterNativeExit !== true ||
+      row.referenceDefinitionStayedHidden !== true || row.pastePreviewVerified !== true ||
+      row.localShellVerified !== true || row.conversationShellDeliveredOnce !== true
+    )) throw new Error(`Legacy Rust npm replay is incomplete for ${target}.`);
   }
 }
 

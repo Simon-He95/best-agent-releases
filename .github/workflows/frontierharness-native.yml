@@ -76,7 +76,7 @@ jobs:
       - name: Require the source used by the comparison producer
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
-        run: test "$SOURCE_SHA" = f9a7f57c22cfa0042e345cf85d2539930e19c024
+        run: test "$SOURCE_SHA" = deb87b2859830d02c92d215c3244900ae08a8819
       - id: plan
         name: Plan the native task board
         env:

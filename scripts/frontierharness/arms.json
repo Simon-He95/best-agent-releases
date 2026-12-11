@@ -123,5 +123,53 @@
       "pure-code-mode"
     ],
     "tool_count": 4
+  },
+  "guide-control": {
+    "instruction": "short.txt",
+    "output_cap": 32768,
+    "effort": "max",
+    "native_tools": [
+      "subagent",
+      "current_time",
+      "todowrite",
+      "pure-code-mode"
+    ],
+    "tool_count": 3
+  },
+  "guide-codex": {
+    "instruction": "short.txt",
+    "output_cap": 32768,
+    "effort": "max",
+    "native_tools": [
+      "subagent",
+      "current_time",
+      "todowrite",
+      "pure-code-mode-codex-workflow"
+    ],
+    "tool_count": 3
+  },
+  "guide-claude": {
+    "instruction": "short.txt",
+    "output_cap": 32768,
+    "effort": "max",
+    "native_tools": [
+      "subagent",
+      "current_time",
+      "todowrite",
+      "pure-code-mode-claude-workflow"
+    ],
+    "tool_count": 3
+  },
+  "guide-dim": {
+    "instruction": "short.txt",
+    "output_cap": 32768,
+    "effort": "max",
+    "native_tools": [
+      "subagent",
+      "current_time",
+      "todowrite",
+      "pure-code-mode-dim-workflow"
+    ],
+    "tool_count": 3
   }
 }

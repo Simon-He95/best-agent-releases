@@ -124,6 +124,30 @@
     ],
     "tool_count": 4
   },
+  "pure-max64": {
+    "instruction": "short.txt",
+    "output_cap": 65536,
+    "effort": "max",
+    "native_tools": [
+      "subagent",
+      "current_time",
+      "todowrite",
+      "pure-code-mode"
+    ],
+    "tool_count": 12
+  },
+  "pure-high32": {
+    "instruction": "short.txt",
+    "output_cap": 32768,
+    "effort": "high",
+    "native_tools": [
+      "subagent",
+      "current_time",
+      "todowrite",
+      "pure-code-mode"
+    ],
+    "tool_count": 12
+  },
   "guide-control": {
     "instruction": "short.txt",
     "output_cap": 32768,

@@ -9,6 +9,7 @@ circuit-fibsqrt
 code-from-image
 constraints-scheduling
 embedding-drift-monitor
+feal-linear-cryptanalysis
 filter-js-from-html
 fix-code-vulnerability
 fix-git
@@ -28,6 +29,7 @@ log-summary-date-ranges
 mailman
 make-doom-for-mips
 merge-diff-arc-agi-task
+model-extraction-relu-logits
 mteb-leaderboard
 music-harmony
 mvcc-lsm-compaction
@@ -54,4 +56,5 @@ sqlite-with-gcov
 tune-mjcf
 video-processing
 vpp-loss-divergence
+vulnerable-secret
 wal-recovery-ordering

@@ -43,7 +43,7 @@ scope = os.environ.get("FH_SCOPE", "pilot")
 if scope not in ("pilot", "board"):
     raise SystemExit("FH_SCOPE must be pilot or board")
 if scope == "board":
-    cohort = Path(__file__).with_name("cohort57.txt").read_text().splitlines()
+    cohort = Path(__file__).with_name("cohort60.txt").read_text().splitlines()
     allowed = {name.strip() for name in cohort if name.strip()}
 second = os.environ.get("FH_SECOND", "short-effort-high")
 first = os.environ.get("FH_FIRST", "short")

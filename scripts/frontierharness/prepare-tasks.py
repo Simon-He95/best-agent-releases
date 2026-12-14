@@ -9,11 +9,11 @@ from harbor.tasks.client import TaskClient
 
 async def main():
     root = Path(os.environ["FH_ROOT"])
-    allowed = set(Path(__file__).with_name("cohort57.txt").read_text().splitlines())
+    allowed = set(Path(__file__).with_name("cohort60.txt").read_text().splitlines())
     requested = [x.strip() for x in os.environ.get("FH_TASKS", "").split(",") if x.strip()]
     selected = requested or sorted(allowed)
     if len(selected) != len(set(selected)) or not set(selected) <= allowed:
-        raise ValueError("Task selection must be a unique subset of cohort57.txt")
+        raise ValueError("Task selection must be a unique subset of cohort60.txt")
     dataset = DatasetConfig(
         name="frontier-harness-eval/frontier-harness-eval",
         ref="sha256:9236400fc1a6619eb72a663445c580417be9bbbab32f816c7dff76d0a96ab24a",

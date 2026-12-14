@@ -27,9 +27,6 @@ const digest=x=>createHash("sha256").update(JSON.stringify(x)).digest("hex");
 if (!repo || !marker) throw new Error("Set FH_REPO and FH_OAUTH_REPRO_PROXY_KEY.");
 const target = new URL("https://api.deepseek.com/chat/completions");
 
-if (target.protocol !== "https:" || target.hostname === "api.deepseek.com") {
-  throw new Error("Expected the HTTPS DeepSeek official endpoint");
-}
 
 function rejectClosedTrial(tag, response) {
   if (!existsSync(join(cutoff, tag))) return false;

@@ -41,7 +41,7 @@ for path in sorted((root / "raw/jobs").glob("*/*/result.json")):
     receipts = [v["usage"] for v in entries if v["phase"] == "finish" and v.get("usage")]
     if requests:
         first = requests[0]
-        assert first["model"] == "deepseek-v4.1-flash"
+        assert first["model"] == "deepseek-flash"
         assert first["tool_count"] == expected_tool_count and first["deadline"] is False
         expected_effort = declared[arm]["effort"]
         assert first["forwarded_effort"] == expected_effort, (arm, first["forwarded_effort"])
@@ -100,7 +100,16 @@ for path in sorted((root / "raw/jobs").glob("*/*/result.json")):
         if b"curl: (18)" in tail and b"uvx: command not found" in tail:
             outcome = "infra"
             exception = "VerifierBootstrapDownloadFailed"
+    peak = path.parent / "agent/resident.kib"
+    sample = peak.read_bytes().split() if not peak.is_symlink() and peak.is_file() and peak.stat().st_size <= 64 else []
+    if len(sample) != 3 or not all(n.isdigit() and len(n) <= 12 for n in sample):
+        sample = [None, None, None]
+    else:
+        sample = list(map(int, sample))
     rows.append({
+        "cli_peak_rss_kib": sample[0],
+        "cli_children_peak_rss_kib": sample[1],
+        "cli_combined_peak_rss_kib": sample[2],
         "task": result["task_name"], "profile": profile["profile"], "outcome": outcome,
         "arm": arm,
         "root_terminals": "|".join(terminal for _, terminal in terminal_runs),
@@ -142,7 +151,7 @@ with (root / "report/tasks.csv").open("w", newline="") as f:
 planned = len(json.loads((root / "raw/tasks.json").read_text()))
 summary = {
     **profile, "arm": arm, "dataset": "frontier-harness-eval@v1.1.0",
-    "provider": "Dim OAuth", "model": "deepseek-v4.1-flash",
+    "provider": "DeepSeek official", "model": "deepseek-flash",
     "planned": planned, "completed": len(rows),
     **{
         label: sum(r["outcome"] == label for r in rows)

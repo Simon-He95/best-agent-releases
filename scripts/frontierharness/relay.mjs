@@ -7,7 +7,7 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repo = process.env.FH_REPO;
-const model = "deepseek-v4.1-flash";
+const model = "deepseek-flash";
 const marker = process.env.FH_OAUTH_REPRO_PROXY_KEY;
 const ledger = process.env.FH_LEDGER;
 const log = value => appendFileSync(ledger, JSON.stringify(value)+"\n",{mode:0o600});
@@ -25,22 +25,10 @@ let ordinal=0;
 const firstTags=new Set();
 const digest=x=>createHash("sha256").update(JSON.stringify(x)).digest("hex");
 if (!repo || !marker) throw new Error("Set FH_REPO and FH_OAUTH_REPRO_PROXY_KEY.");
-// The relay speaks the same closed Dim transport identity the product sends: this sets the
-// protocol's own two headers and nothing else.
-const dimHeaders = (source) => {
-  const headers = new Headers(source);
-  const version = process.env.BEST_AGENT_VERSION?.trim() || "dev";
-  headers.set("User-Agent", `DimAgent/${version}`);
-  headers.set("X-Title", "DimCode");
-  return headers;
-};
-const session = JSON.parse(process.env.FH_DIM_OAUTH_SESSION ?? "{}");
-if (!session.access || !session.baseUrl || !(session.expires > Date.now() + 7 * 3600000)) {
-  throw new Error("OAuth access session is missing or expires before the CI budget");
-}
-const target = new URL(session.baseUrl.replace(/\/$/, "") + "/chat/completions");
+const target = new URL("https://api.deepseek.com/chat/completions");
+
 if (target.protocol !== "https:" || target.hostname === "api.deepseek.com") {
-  throw new Error("Expected the HTTPS Dim OAuth endpoint");
+  throw new Error("Expected the HTTPS DeepSeek official endpoint");
 }
 
 function rejectClosedTrial(tag, response) {
@@ -158,15 +146,15 @@ const server = createServer(async (request, response) => {
       ...(first?{tool_count:selectedTools.length,tool_digest:digest(selectedTools),core_tool_digest:digest(coreTools),
          system_count:system.length,forwarded_effort:payload.reasoning_effort,
          baseline_first_instruction:digest(system[0] ?? null),deadline:system.some(x=>String(x).includes("Run deadline (UTC)"))}:{})});
-    const credential = { access: session.access };
+    const credential = { access: process.env.DEEPSEEK_API_KEY };
     const upstream = await new Promise((resolve, reject) => {
       const outbound = requestHttps(target, {
         method: "POST",
-        headers: Object.fromEntries(dimHeaders({
+        headers: {
           "Content-Type": "application/json",
           "Content-Length": String(body.length),
           Authorization: "Bearer " + credential.access,
-        })),
+        },
         signal: abort.signal,
       }, resolve);
       outbound.on("error", reject);

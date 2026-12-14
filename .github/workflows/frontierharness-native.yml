@@ -46,17 +46,179 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  probe:
+  plan:
     runs-on: ubuntu-24.04
-    timeout-minutes: 2
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
     steps:
-      - name: Verify official Flash response
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - id: plan
+        name: Plan the native task board
         env:
-          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          FH_TASKS: ${{ inputs.tasks }}
+          FH_SCOPE: ${{ inputs.scope }}
+          FH_FIRST: ${{ inputs.arm }}
+          FH_SECOND: none
+          FH_REVERSE_ORDER: "false"
+        run: python3 scripts/frontierharness/plan-pairs.py
+
+  build:
+    needs: plan
+    # 22.04 keeps the shipped binary's glibc floor at 2.35. The task images are older Ubuntu
+    # releases, and the candidate has to run inside them.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Simon-He95/best-agent
+          ref: ${{ inputs.source_sha }}
+          ssh-key: ${{ secrets.SOURCE_SSH_KEY }}
+          persist-credentials: false
+          path: source
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: source/.nvmrc
+      # 22.04 ships Python 3.10; pack-cli-native.py needs tomllib, which is 3.11+.
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: 1.98.1-x86_64-unknown-linux-gnu
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29
+        with:
+          version: "0.17.1"
+          use-cache: false
+      - name: Install encrypted-diagnostic tooling
         run: |
-          code=$(curl -sS --max-time 60 https://api.deepseek.com/chat/completions \
-            -H "Authorization: Bearer $DEEPSEEK_API_KEY" -H 'Content-Type: application/json' \
-            -d '{"model":"deepseek-flash","messages":[{"role":"user","content":"Reply only OK"}],"thinking":{"type":"disabled"},"max_tokens":32}' -o "$RUNNER_TEMP/result" -w '%{http_code}')
-          echo "HTTP $code"
-          jq '{model,code:.error.code,usage}' "$RUNNER_TEMP/result"
-          jq -e '.choices[0].message.content | test("OK";"i")' "$RUNNER_TEMP/result"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq age
+      - name: Build the pinned native Linux candidate
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          FH_ROOT: ${{ runner.temp }}/frontier
+        run: |
+          set -o pipefail
+          mkdir -p "$FH_ROOT"
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_SHA"
+          bash scripts/frontierharness/build-native.sh 2>&1 | tee "$FH_ROOT/native-build.log"
+          ls -l "$FH_ROOT/native"
+      - name: Encrypt build diagnostics
+        if: failure()
+        env:
+          RECIPIENT_KEY: ${{ inputs.recipient_key }}
+        run: age --encrypt --recipient "$RECIPIENT_KEY" -o "$RUNNER_TEMP/frontier/native-build.log.age" "$RUNNER_TEMP/frontier/native-build.log" 2>/dev/null || true
+      - name: Preserve encrypted build diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: native-build-diagnostics
+          path: ${{ runner.temp }}/frontier/native-build.log.age
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Preserve the native candidate
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: native-candidate
+          path: ${{ runner.temp }}/frontier/native
+          retention-days: 14
+          if-no-files-found: error
+
+  benchmark:
+    name: native / ${{ matrix.task }}
+    needs: [plan, build]
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(inputs.max_parallel) }}
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Simon-He95/best-agent
+          ref: ${{ inputs.source_sha }}
+          ssh-key: ${{ secrets.SOURCE_SSH_KEY }}
+          persist-credentials: false
+          path: source
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: source/.nvmrc
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: native-candidate
+          path: ${{ runner.temp }}/frontier/native
+      - name: Pin the Harbor adapter independently of the Rust candidate
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Simon-He95/best-agent
+          ref: 5c5078d0a54becf3ebbdee046c5dc325ab0117e4
+          ssh-key: ${{ secrets.SOURCE_SSH_KEY }}
+          persist-credentials: false
+          sparse-checkout: benchmarks/frontierharness/agents
+          path: adapter
+      - name: Install benchmark dependencies
+        run: |
+          mkdir -p "$RUNNER_TEMP/frontier/raw" "$RUNNER_TEMP/frontier/report"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq age clang
+          python3 -m venv "$RUNNER_TEMP/frontier/venv"
+          "$RUNNER_TEMP/frontier/venv/bin/pip" install 'harbor==0.14.0'
+          corepack enable
+      - name: Resolve the native candidate
+        run: |
+          archive=$(find "$RUNNER_TEMP/frontier/native" -name '*.tar.gz' -type f -print -quit)
+          proxy=$(find "$RUNNER_TEMP/frontier/native" -name 'loopback-proxy' -type f -print -quit)
+          test -n "$archive" && test -n "$proxy"
+          echo "FH_NATIVE_ARCHIVE=$archive" >> "$GITHUB_ENV"
+          echo "FH_NATIVE_PROXY=$proxy" >> "$GITHUB_ENV"
+          echo "FH_NATIVE_SHA256=$(sha256sum "$archive" | awk '{print $1}')" >> "$GITHUB_ENV"
+      - name: Run the native headless candidate
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          FH_PROFILE: ${{ inputs.arm }}
+          FH_TASKS: ${{ matrix.task }}
+          FH_RUNTIME: native
+          FH_ROOT: ${{ runner.temp }}/frontier-native
+        run: |
+          mkdir -p "$FH_ROOT/raw" "$FH_ROOT/report"
+          ln -s "$PWD/adapter/benchmarks" "$PWD/source/benchmarks"
+          ln -s "$RUNNER_TEMP/frontier/venv" "$FH_ROOT/venv"
+          node scripts/frontierharness/prepare-profile.mjs >"$FH_ROOT/raw/profile.log" 2>&1
+          bash scripts/frontierharness/run.sh
+      - name: Preserve the task score
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: score-${{ inputs.arm }}-${{ matrix.task }}
+          path: |
+            ${{ runner.temp }}/frontier-native/report/profile.json
+            ${{ runner.temp }}/frontier-native/report/summary.json
+            ${{ runner.temp }}/frontier-native/report/tasks.csv
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Encrypt raw diagnostics
+        if: always()
+        env:
+          RECIPIENT_KEY: ${{ inputs.recipient_key }}
+          FH_ROOT: ${{ runner.temp }}/frontier-native
+        run: tar -C "$FH_ROOT" -czf - raw | age --encrypt --recipient "$RECIPIENT_KEY" -o "$FH_ROOT/report/diagnostics.tar.gz.age"
+      - name: Preserve encrypted diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: diagnostics-${{ inputs.arm }}-${{ matrix.task }}
+          path: ${{ runner.temp }}/frontier-native/report/diagnostics.tar.gz.age
+          retention-days: 14
+          if-no-files-found: error

@@ -143,6 +143,12 @@ const server = createServer(async (request, response) => {
       ...(first?{tool_count:selectedTools.length,tool_digest:digest(selectedTools),core_tool_digest:digest(coreTools),
          system_count:system.length,forwarded_effort:payload.reasoning_effort,
          baseline_first_instruction:digest(system[0] ?? null),deadline:system.some(x=>String(x).includes("Run deadline (UTC)"))}:{})});
+    // Smoke test only. Reserve peak pricing for each request, including preflight.
+    if (id > 5 || body.length > 48000 || !Number.isInteger(payload.max_tokens ?? payload.max_completion_tokens) ||
+        (payload.max_tokens ?? payload.max_completion_tokens) > 32768) {
+      response.writeHead(403).end("Smoke test budget reached");
+      return;
+    }
     const credential = { access: process.env.DEEPSEEK_API_KEY };
     const upstream = await new Promise((resolve, reject) => {
       const outbound = requestHttps(target, {

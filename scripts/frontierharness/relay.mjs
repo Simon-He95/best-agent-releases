@@ -22,7 +22,6 @@ const arms = JSON.parse(
   readFileSync(join(dirname(fileURLToPath(import.meta.url)), "arms.json"), "utf8"),
 );
 let ordinal=0;
-let remainingMicroYuan = 800000;
 const firstTags=new Set();
 const digest=x=>createHash("sha256").update(JSON.stringify(x)).digest("hex");
 if (!repo || !marker) throw new Error("Set FH_REPO and FH_OAUTH_REPRO_PROXY_KEY.");
@@ -55,14 +54,10 @@ const server = createServer(async (request, response) => {
   const tag=route[1], id=++ordinal;
   if (rejectClosedTrial(tag, response)) return;
   const abort = new AbortController();
-  let reserved = 0;
   let usage, status, recorded=false;
   const recordEnd = ended => {
     if (recorded) return;
     recorded=true;
-    if (reserved && Number.isInteger(usage?.prompt_tokens) && Number.isInteger(usage?.completion_tokens)) {
-      remainingMicroYuan += reserved - 2 * usage.prompt_tokens - 8 * usage.completion_tokens;
-    }
     log({tag,id,phase:"finish",status,usage,ended});
   };
   response.on("close", () => {
@@ -148,15 +143,6 @@ const server = createServer(async (request, response) => {
       ...(first?{tool_count:selectedTools.length,tool_digest:digest(selectedTools),core_tool_digest:digest(coreTools),
          system_count:system.length,forwarded_effort:payload.reasoning_effort,
          baseline_first_instruction:digest(system[0] ?? null),deadline:system.some(x=>String(x).includes("Run deadline (UTC)"))}:{})});
-    // Smoke test only. Reserve peak pricing for each request, including preflight.
-    const cap = payload.max_tokens ?? payload.max_completion_tokens;
-    const cost = 2 * (body.length + 2048) + 8 * cap;
-    if (!Number.isInteger(cap) || cap <= 0 || cost > remainingMicroYuan) {
-      response.writeHead(403).end("Smoke test budget reached");
-      return;
-    }
-    remainingMicroYuan -= cost;
-    reserved = cost;
     const credential = { access: process.env.DEEPSEEK_API_KEY };
     const upstream = await new Promise((resolve, reject) => {
       const outbound = requestHttps(target, {

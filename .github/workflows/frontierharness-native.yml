@@ -65,7 +65,6 @@ jobs:
           FH_SECOND: none
           FH_REVERSE_ORDER: "false"
         run: |
-          test "$FH_TASKS" = log-summary-date-ranges
           python3 scripts/frontierharness/plan-pairs.py
 
   benchmark:

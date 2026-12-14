@@ -93,7 +93,7 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: native-candidate
-          run-id: 49334192243
+          run-id: 49347621323
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/frontier/native
       - name: Pin the Harbor adapter independently of the Rust candidate

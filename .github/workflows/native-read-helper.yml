@@ -135,6 +135,14 @@ jobs:
             Select-Object -First 1
           if (!$link) { throw 'MSVC link.exe is missing from the developer environment.' }
           "RUST_MSVC_BIN=$([IO.Path]::GetDirectoryName($link.Source))" >> $env:GITHUB_ENV
+      - name: Identify native build inputs
+        shell: bash
+        run: echo "NATIVE_CACHE_KEY=native-${{ matrix.target }}-${{ hashFiles('.github/workflows/native-read-helper.yml', 'build.mjs', 'source/apps/native-tui/Cargo.lock', 'source/apps/native-tui/Cargo.toml', 'source/packages/light-ocr-backend/rust/Cargo.lock', 'source/scripts/pack-cli-native.py', 'source/vendor/opentui/**') }}" >> "$GITHUB_ENV"
+      - name: Restore encrypted build dependencies
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: native-deps.enc
+          key: ${{ env.NATIVE_CACHE_KEY }}
       - name: Build and replay the installed archive
         shell: bash
         run: |

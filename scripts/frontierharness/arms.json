@@ -148,6 +148,19 @@
     ],
     "tool_count": 12
   },
+  "pure-step32": {
+    "instruction": "short.txt",
+    "output_cap": 32768,
+    "effort": "max",
+    "native_tools": [
+      "subagent",
+      "current_time",
+      "todowrite",
+      "pure-code-mode"
+    ],
+    "tool_count": 12,
+    "append_instruction": "step-budget.txt"
+  },
   "guide-control": {
     "instruction": "short.txt",
     "output_cap": 32768,

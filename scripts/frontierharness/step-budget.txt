@@ -1,0 +1,1 @@
+Reasoning, tool calls and the final answer share one output limit per turn. For complex implementation tasks, plan only the next verifiable step. Once its contract is clear, make one small, coherent change and check it before tackling the rest. Use observed results to decide the next step.

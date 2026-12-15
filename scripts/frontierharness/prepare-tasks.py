@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -27,7 +28,10 @@ async def main():
     for config, item in zip(configs, downloaded.results):
         task = Task(item.path)
         assert task.name == config.name
-        records.append({"name": task.name, "checksum": task.checksum, "path": str(item.path)})
+        records.append({
+            "name": task.name, "checksum": task.checksum, "path": str(item.path),
+            "instruction_sha256": hashlib.sha256(task.instruction.strip().encode()).hexdigest(),
+        })
         # The trial's agent timeout is the attempt budget the CLI is allowed to plan against.
         # Both names are recorded because the trial tag is built from the task identity.
         if task.config.agent.timeout_sec:

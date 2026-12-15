@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import {
   appendFileSync,
@@ -300,6 +300,24 @@ async function main() {
       )
         throw new Error("Source version does not match the Rust verification request.");
       mkdirSync(stage, { recursive: true });
+      const cache = path.join(root, "native-deps.enc");
+      const cacheKey = process.env.NATIVE_CACHE_KEY &&
+        createHmac("sha256", verificationKey).update(process.env.NATIVE_CACHE_KEY).digest();
+      const compressed = path.join(stage, "dependencies.tar.gz");
+      if (cacheKey && existsSync(cache)) {
+        let bytes;
+        try {
+          bytes = unseal(readFileSync(cache), cacheKey);
+        } catch {
+          console.log("Ignoring unauthenticated dependency cache.");
+        }
+        if (bytes) {
+          writeFileSync(compressed, bytes);
+          run("tar", ["-xzf", "dependencies.tar.gz"], stage);
+          rmSync(compressed);
+          console.log("Restored authenticated native dependencies.");
+        }
+      }
       const ocrStage = path.join(stage, "native-ocr");
       step("Pinned native Light OCR package", () =>
         run("python", ["scripts/prepare-native-ocr.py", target, ocrStage]),
@@ -321,6 +339,8 @@ async function main() {
             "--release",
             "--manifest-path",
             "packages/light-ocr-backend/rust/Cargo.toml",
+            "--target-dir",
+            path.join(stage, "ocr-cargo"),
             "package::tests::installs_and_loads_a_verified_real_bundle_and_rejects_tampering",
             "--",
             "--ignored",
@@ -391,6 +411,21 @@ async function main() {
         ),
       );
       console.log(`${target}: Rust installed archive startup passed.`);
+      if (cacheKey && !existsSync(cache)) {
+        try {
+          // Leave application binaries and workspace crate fingerprints out of the cache.
+          run("tar", [
+            "-czf", "dependencies.tar.gz",
+            "--exclude=best-agent-*", "--exclude=*best_agent_*",
+            "--exclude=local-agent-*", "--exclude=*local_agent_*",
+            "cargo", "ocr-cargo",
+          ], stage);
+          writeFileSync(cache, seal(readFileSync(compressed), cacheKey));
+        } catch {
+          rmSync(cache, { force: true });
+          console.log("Skipping dependency cache save.");
+        }
+      }
     } catch (error) {
       appendFileSync(log, `${error.stack}\n`);
       throw new Error(`Rust verification failed for ${target}. See the encrypted diagnostics.`);

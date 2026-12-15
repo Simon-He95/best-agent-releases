@@ -1,4 +1,5 @@
-import { spawnSync } from "node:child_process";
+import { promisify } from "node:util";
+import { execFile, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -393,12 +394,11 @@ async function main() {
   // A failed multi-package publish may be resumed only with byte-identical registry versions.
   for (const entry of packages) entry.exists = isPublished(entry, request.version, npmTag);
   const deadline = Date.now() + 45 * 60_000;
-  for (const [index, entry] of packages.entries()) {
-    if (!dryRun && index === targets.length)
-      await waitForRegistry(packages.slice(0, targets.length), request.version, npmTag, deadline);
+  const npm = promisify(execFile);
+  async function publish(entry) {
     if (entry.exists) {
       console.log(`Already published with matching integrity: ${entry.name}@${request.version}`);
-      continue;
+      return;
     }
     console.log(`${dryRun ? "Preview" : "Publish"}: ${entry.name}@${request.version}`);
     const args = [
@@ -410,9 +410,10 @@ async function main() {
       "--ignore-scripts",
     ];
     if (dryRun) args.push("--dry-run");
-    const result = spawnSync("npm", args, { encoding: "utf8" });
-    if (result.error) throw result.error;
-    if (result.status !== 0) {
+    try {
+      const { stdout } = await npm("npm", args, { encoding: "utf8" });
+      console.log(stdout);
+    } catch (result) {
       if (
         !dryRun &&
         result.stderr.includes("npm error code E409") &&
@@ -421,9 +422,13 @@ async function main() {
         console.log(
           `npm already accepted ${entry.name}@${request.version}; awaiting scanning and integrity verification.`,
         );
-      else throw new Error(`npm failed: ${result.stderr || result.stdout}`);
-    } else console.log(result.stdout);
+      else throw result;
+    }
   }
+  const platforms = packages.slice(0, targets.length);
+  await Promise.all(platforms.map(publish));
+  if (!dryRun) await waitForRegistry(platforms, request.version, npmTag, deadline);
+  await publish(packages.at(-1));
   if (!dryRun) await waitForRegistry(packages.slice(-1), request.version, npmTag, deadline);
   const summary = `${dryRun ? "Previewed" : "Published"} seven npm packages for ${tag} (${npmTag}). Build: https://github.com/${repository}/actions/runs/${build.id}\n`;
   console.log(summary);

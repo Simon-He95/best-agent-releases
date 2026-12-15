@@ -1,5 +1,5 @@
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
-import { createHash } from "node:crypto";
+import { digest, requestAudit } from "./request-audit.mjs";
 import { createServer } from "node:http";
 import { request as requestHttps } from "node:https";
 import { join } from "node:path";
@@ -23,7 +23,7 @@ const arms = JSON.parse(
 );
 let ordinal=0;
 const firstTags=new Set();
-const digest=x=>createHash("sha256").update(JSON.stringify(x)).digest("hex");
+
 if (!repo || !marker) throw new Error("Set FH_REPO and FH_OAUTH_REPRO_PROXY_KEY.");
 const target = new URL("https://api.deepseek.com/chat/completions");
 
@@ -112,7 +112,6 @@ const server = createServer(async (request, response) => {
     const coreTools = selectedTools.filter(tool => !tool.function?.name?.startsWith("thread-"));
     const first=!firstTags.has(tag);
     if(first) firstTags.add(tag);
-    const system=first?(payload.messages??[]).filter(m=>m.role==="system").map(m=>m.content):[];
     const msg=payload.messages??[];
     const diag=new Set();
     const compactCalls=[];
@@ -140,9 +139,9 @@ const server = createServer(async (request, response) => {
       script_example_available:scriptExampleAvailable,script_example_applied:scriptExampleApplied,
       self_diagnostic_call_ids:[...diag],
       diagnostic_reply_bytes:diagReplies.reduce((sum,m)=>sum+Buffer.byteLength(String(m.content)),0),
+      ...requestAudit(payload),
       ...(first?{tool_count:selectedTools.length,tool_digest:digest(selectedTools),core_tool_digest:digest(coreTools),
-         system_count:system.length,forwarded_effort:payload.reasoning_effort,
-         baseline_first_instruction:digest(system[0] ?? null),deadline:system.some(x=>String(x).includes("Run deadline (UTC)"))}:{})});
+         baseline_first_instruction:digest(msg.find(m=>m.role==="system")?.content ?? null)}:{})});
     const credential = { access: process.env.DEEPSEEK_API_KEY };
     const upstream = await new Promise((resolve, reject) => {
       const outbound = requestHttps(target, {

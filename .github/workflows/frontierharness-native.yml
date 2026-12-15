@@ -55,6 +55,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Check request integrity and verifier scoring
+        run: python3 scripts/frontierharness/test_report.py
       - id: plan
         name: Plan the native task board
         env:

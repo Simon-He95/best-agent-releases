@@ -125,6 +125,8 @@
     "tool_count": 4
   },
   "guide-control": {
+    "instructions_sha256": "bdb0f2d7ac58e7db87a9ff95237acb489cab8af6295de7c4bb411a240612a084",
+    "tools_sha256": "760173ab27e1a6b00c1da4ff51b5ba3594da48e9003026c49f4790bb2c3ca57d",
     "instruction": "short.txt",
     "output_cap": 32768,
     "effort": "max",

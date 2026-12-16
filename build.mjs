@@ -389,11 +389,23 @@ async function main() {
       const verifiedArchive = readFileSync(archive);
       if (createHash("sha256").update(verifiedArchive).digest("hex") !== installed.sha256)
         throw new Error("The Rust archive changed after installation verification.");
+      const optional = path.join(stage, "dist", "optional", target);
+      let decision;
+      let assistant = Buffer.alloc(0);
+      if (platform.platform === "darwin" && existsSync(path.join(optional, "pins.env"))) {
+        assistant = readFileSync(path.join(optional, `best-agent-decision-1.0-${target}.tar.gz`));
+        const sha256 = createHash("sha256").update(assistant).digest("hex");
+        const pins = readFileSync(path.join(optional, "pins.env"), "utf8").split("\n");
+        if (!pins.includes(`BEST_AGENT_DECISION_ARCHIVE_SHA256=${sha256}`) ||
+            !assistant.length || assistant.length > 16 * 1024 * 1024)
+          throw new Error("Invalid optional BestWay archive.");
+        decision = { sha256, bytes: assistant.length };
+      }
       const verifiedOcr = readFileSync(ocrArchive);
       verifyOcrReceipt(ocr, verifiedOcr);
       writeFileSync(
         path.join(output, `rust-${target}.archive.enc`),
-        seal(Buffer.concat([verifiedArchive, verifiedOcr]), verificationKey),
+        seal(Buffer.concat([verifiedArchive, verifiedOcr, assistant]), verificationKey),
       );
       writeFileSync(
         path.join(output, `rust-${target}.metadata.enc`),
@@ -405,6 +417,7 @@ async function main() {
               version: request.version,
               target,
               ocr,
+              decision,
             }),
           ),
           verificationKey,

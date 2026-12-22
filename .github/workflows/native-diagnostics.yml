@@ -30,6 +30,13 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24.15.0
+      - name: Fetch encrypted evidence from the selected jobs
+        if: inputs.run_id != ''
+        run: node native-artifacts.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          DIAGNOSTIC_ASSETS: ${{ inputs.assets }}
       - run: node native-diagnostics.mjs
         env:
           GH_TOKEN: ${{ github.token }}
@@ -38,7 +45,7 @@ jobs:
           DIAGNOSTIC_RUN: ${{ inputs.run_id }}
           DIAGNOSTIC_ASSETS: ${{ inputs.assets }}
           RECIPIENT_KEY: ${{ inputs.recipient_key }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: native-resealed-diagnostics
           path: ${{ runner.temp }}/native-resealed-diagnostics

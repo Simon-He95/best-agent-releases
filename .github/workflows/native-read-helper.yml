@@ -21,6 +21,7 @@ on:
         type: string
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: native-verification-${{ inputs.source_sha }}-${{ inputs.producer_run_id }}
@@ -33,6 +34,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       sha: ${{ steps.request.outputs.sha }}
+      opencv: ${{ steps.opencv.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -54,6 +56,23 @@ jobs:
           [[ "$PRODUCER_SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]] || { echo "producer_source_sha is invalid" >&2; exit 1; }
       - id: request
         run: node build.mjs request
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        if: inputs.producer_run_id == ''
+        with:
+          path: opencv-cache/opencv-4.10.0.tar.gz
+          key: opencv-source-${{ hashFiles('opencv.py') }}
+      - name: Verify or fetch the pinned OpenCV source once
+        if: inputs.producer_run_id == ''
+        run: python3 opencv.py opencv-cache
+      - id: opencv
+        if: inputs.producer_run_id == ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: opencv-source-${{ github.run_attempt }}
+          path: opencv-cache/opencv-4.10.0.tar.gz
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
 
   build:
     name: build (${{ matrix.target }}, ${{ matrix.runner }})
@@ -143,6 +162,12 @@ jobs:
         with:
           path: native-deps.enc
           key: ${{ env.NATIVE_CACHE_KEY }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          github-token: ${{ github.token }}
+          artifact-ids: ${{ needs.prepare.outputs.opencv }}
+          path: opencv-cache
+          merge-multiple: true
       - name: Build and replay the installed archive
         shell: bash
         run: |
@@ -155,6 +180,7 @@ jobs:
         env:
           BUILD_ENCRYPTION_KEY: ${{ secrets.BUILD_ENCRYPTION_KEY }}
           RUST_CLASSIC_SSH_KEY: ${{ secrets.RUST_CLASSIC_SSH_KEY }}
+          BEST_AGENT_OPENCV_DIR: ${{ github.workspace }}/opencv-cache
           RUSTUP_TOOLCHAIN: 1.98.1-${{ matrix.rust_host }}
       - name: Preserve encrypted archives and verification evidence
         if: always()
@@ -172,6 +198,8 @@ jobs:
 
   stage-rust-npm:
     name: stage-rust-npm
+    outputs:
+      candidate: ${{ steps.candidate.outputs.artifact-id }}
     needs: prepare
     if: inputs.producer_run_id != ''
     runs-on: ubuntu-24.04
@@ -193,6 +221,11 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: "3.12"
+      - name: Fetch encrypted evidence from the selected jobs
+        run: node native-artifacts.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.producer_run_id }}
       - name: Stage npm packages from the exact encrypted archives
         run: node source/scripts/public-distribution/ci-rust-npm-replay.mjs stage
         env:
@@ -201,9 +234,10 @@ jobs:
           PRODUCER_RUN_ID: ${{ inputs.producer_run_id }}
           PRODUCER_SOURCE_SHA: ${{ inputs.producer_source_sha }}
           REQUEST_VERSION: ${{ inputs.version }}
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - id: candidate
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: rust-npm-windows-candidate
+          name: rust-npm-windows-candidate-${{ github.run_attempt }}
           path: output/rust-npm-candidate/*.enc
           retention-days: 1
           compression-level: 0
@@ -252,7 +286,9 @@ jobs:
           architecture: ${{ matrix.arch }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: rust-npm-windows-candidate
+          github-token: ${{ github.token }}
+          artifact-ids: ${{ needs.stage-rust-npm.outputs.candidate }}
+          merge-multiple: true
           path: output/rust-npm-candidate
       - name: Replay offline npm installation and CLI aliases
         run: node source/scripts/public-distribution/ci-rust-npm-replay.mjs replay ${{ matrix.target }}

@@ -59,23 +59,6 @@ if (run) {
     (workflow.status !== "completed" || workflow.conclusion !== "success")
   )
     throw new Error("Rust archives require a successful verification run.");
-  const bundles = new Set(
-    assets.map((asset) => {
-      const npm = npmReplay.exec(asset);
-      if (npm) return `rust-npm-verification-${npm[1]}`;
-      const [, target] = rustEvidence.exec(asset) ?? targetLog.exec(asset);
-      return `rust-verification-${target}`;
-    }),
-  );
-  for (const bundle of bundles) {
-    execFileSync(
-      "gh",
-      ["run", "download", run, "--repo", repository, "--name", bundle, "--dir", input],
-      {
-        stdio: ["ignore", "ignore", "inherit"],
-      },
-    );
-  }
 }
 for (const asset of assets) {
   if (tag) {

@@ -35,7 +35,7 @@ Within each host, `scripts/pack-cli-native.py` fetches the OpenTUI source at the
 
 ## Verification workflows
 
-`native-read-helper.yml` builds and replays the same archive on all six hosts without publishing anything. Supply the exact `source_sha` and `version`. Each host uploads `rust-<target>.archive.enc`, `rust-<target>.metadata.enc`, `rust-<target>.log.enc` and `<target>.log.enc`, encrypted with `BUILD_ENCRYPTION_KEY` and retained for one day.
+`native-read-helper.yml` builds and replays the same archive on all six hosts without publishing anything. Supply the exact `source_sha` and `version`. The producer checks the OpenCV source archive once before fan-out, retries HTTP 429 with backoff, and shares the pinned archive by artifact ID. CMake independently checks its SHA-256 on each platform. Each host uploads `rust-<target>.archive.enc`, `rust-<target>.metadata.enc`, `rust-<target>.log.enc` and `<target>.log.enc`, encrypted with `BUILD_ENCRYPTION_KEY` and retained for one day.
 
 `native-verify-artifacts.yml` re-checks an already published release. Supply the release `tag`, its `version` and the `source_sha` it was built from; each matching host downloads the archive and its receipt from that release and runs the installed-archive replay again. This needs a release produced by `build.yml`, because the receipt is part of the published assets.
 
@@ -78,5 +78,7 @@ Dispatch `native-read-helper.yml` a second time with the six-platform producer r
 ## Maintenance
 
 `build.mjs` is the only driver. `node build.mjs request|prepare|checkout|gate|build|verify|assemble` maps to the steps above; `decrypt` opens one sealed log. `scripts/frontierharness/` holds the benchmark workflows' plan, relay, task preparation and reporting helpers.
+
+After a failed-only rerun, each platform may have succeeded in a different attempt. The stage and diagnostic jobs select the unique unexpired artifact from each current job’s time window, download by ID, and verify the ZIP digest before extracting encrypted members. Logs remain available for unsuccessful builds.
 
 The public repository runs hosted runners. A release needs successful jobs on all six targets; a failing target keeps the Release in draft.

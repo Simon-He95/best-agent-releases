@@ -140,6 +140,26 @@ class ReportTest(unittest.TestCase):
         self.second.update(self.audit(q))
         self.run_report(False)
 
+    def test_compact_notice_before_tool_guidance(self):
+        notice = (
+            "Earlier conversation was compacted. Use code_wait in records mode with a known "
+            "cellKey and afterSequence to inspect existing receipts; use the compact history "
+            "directory when those records are unavailable. Never repeat an effect merely because "
+            "its receipt is missing."
+        )
+        q = copy.deepcopy(self.request)
+        q["externalContext"][0]["provenance"] = "compact:history"
+        q["instructions"] = [q["instructions"][0], notice, q["instructions"][1]]
+        self.events[1]["request"] = q
+        self.second.update(self.audit(q))
+        self.run_report()
+        # Duplicate compact notice must still fail
+        q2 = copy.deepcopy(q)
+        q2["instructions"] = [q["instructions"][0], notice, notice, q["instructions"][2]]
+        self.events[1]["request"] = q2
+        self.second.update(self.audit(q2))
+        self.run_report(False)
+
     def test_timeout_and_verdict_are_separate(self):
         self.result["exception_info"] = {"exception_type": "AgentTimeoutError"}
         for reward, verdict in [(1, "pass"), (0, "fail"), (None, "timeout")]:

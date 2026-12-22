@@ -29,7 +29,7 @@ tasks = {t["name"]: t for t in json.loads((root / "raw/tasks.json").read_text())
 
 # Hash the approved native CLI notices rather than publishing private prompt text.
 RECOVERY_PROMPTS = {
-    "2dd2d2206bcf1f3740c1e1ff627e663820fb0f233ebb028cc100cd82edd89445",  # CONTINUATION
+    "4c05512bbca205736913efd7b5b28bb28d0da479e9a960094eee013447eb2c44",  # CONTINUATION (0.0.49)
     "a8c14973d96ca484f2a765a66b53a5c06b78eaa707b57aa11795b41654e508bd",  # CAPPED_CONTINUATION
     "c67ae34949250525f27d60dd14abf37bb388d206b58830b9d0f20c703943cb9a",  # WRAP_UP
 }
@@ -111,8 +111,10 @@ for path in sorted((root / "raw/jobs").glob("*/*/result.json")):
                 if event.get("resourceId") == event["runId"]:
                     instructions = request["instructions"]
                     compact = any(b["provenance"].startswith("compact:") for b in request["externalContext"])
-                    if compact and instructions and digest(instructions[-1]) == COMPACT_NOTICE:
-                        instructions = instructions[:-1]
+                    if compact:
+                        compact_indices = [i for i, t in enumerate(instructions) if digest(t) == COMPACT_NOTICE]
+                        if len(compact_indices) == 1:
+                            instructions = [t for i, t in enumerate(instructions) if i != compact_indices[0]]
                     fixed = (digest(instructions), sig[3])
                     users = [m["message"]["content"] for m in request["messages"] if m["kind"] == "user"]
                     if root_profile is None:

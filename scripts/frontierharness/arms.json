@@ -125,8 +125,8 @@
     "tool_count": 4
   },
   "guide-control": {
-    "instructions_sha256": "2c5eee8bf33c029fe8ae769163e4281dcd096b9835a3c4ba39540af484265a0e",
-    "tools_sha256": "f9b885d126493e3138c9ed0094e56f4a7d562903083b334455fd52834f1eeeed",
+    "instructions_sha256": "dd641a7830e28749fc4e4ec3def2c85c5dfd8b2b6c850dbbe35b8374844d67d8",
+    "tools_sha256": "b6a749f326f95b5c21fa9c0d8d4ea379c7eb8426141cc4606d1748bb0a061ad6",
     "instruction": "short.txt",
     "output_cap": 32768,
     "effort": "max",
@@ -136,7 +136,7 @@
       "todowrite",
       "pure-code-mode"
     ],
-    "tool_count": 12
+    "tool_count": 3
   },
   "guide-codex": {
     "instruction": "short.txt",

@@ -1,10 +1,10 @@
 {
   "sourceRepository": "Simon-He95/best-agent",
-  "sourceSha": "5338fc0a4ae6b8ed30bff3b0a51c1fc4216a9694",
-  "version": "0.0.32",
-  "producerRunId": "49067484063",
-  "npmReplayRunId": "49070617426",
-  "sourceAcceptanceSha256": "0079aac5b9c7e8dca631cc59e58682ddbc4e554f3b73e814d413f9cf03666bc7",
-  "npmAcceptanceSha256": "f96c85e367160d86f21873e0dec7c33efe2d3bcbb4e615bb9998600e06dfa019",
-  "npmReplaySha256": "e681b634de8e2ea9b73c92b56bfea9a1ad779b1d5b1e94ef21ceeb9cbcde37f4"
+  "sourceSha": "969214a5c4bf2993ed4c2e14bb77e9253175c015",
+  "version": "0.0.51-beta.1",
+  "producerRunId": "51782915618",
+  "npmReplayRunId": "51792705924",
+  "sourceAcceptanceSha256": "fb39eac4cecdaa7d0b7630d06289c1d43873feb978f10deff6baa2054e43a4e8",
+  "npmAcceptanceSha256": "642facf397552d189a5f31d5aa399f6ea719c6d68b8cbe3bd0f92b01fd0472b1",
+  "npmReplaySha256": "544a9060c597d2681ff7c821550f3669eb583df7e0f2dcb68011a6fc4cd27415"
 }

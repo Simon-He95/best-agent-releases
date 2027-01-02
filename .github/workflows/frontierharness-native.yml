@@ -51,6 +51,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
+      builds: ${{ steps.plan.outputs.builds }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -69,6 +70,9 @@ jobs:
           python3 scripts/frontierharness/plan-pairs.py
 
   build:
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.builds) }}
     needs: plan
     # 22.04 keeps the shipped binary's glibc floor at 2.35. The task images are older Ubuntu
     # releases, and the candidate has to run inside them.
@@ -81,7 +85,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: Simon-He95/best-agent
-          ref: ${{ inputs.source_sha }}
+          ref: ${{ matrix.sha }}
           ssh-key: ${{ secrets.SOURCE_SSH_KEY }}
           persist-credentials: false
           path: source
@@ -105,7 +109,7 @@ jobs:
           sudo apt-get install -y -qq age
       - name: Build the pinned native Linux candidate
         env:
-          SOURCE_SHA: ${{ inputs.source_sha }}
+          SOURCE_SHA: ${{ matrix.sha }}
           FH_ROOT: ${{ runner.temp }}/frontier
         run: |
           set -o pipefail
@@ -122,20 +126,20 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: native-build-diagnostics
+          name: native-build-diagnostics-${{ matrix.variant }}
           path: ${{ runner.temp }}/frontier/native-build.log.age
           retention-days: 14
           if-no-files-found: warn
       - name: Preserve the native candidate
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: native-candidate
+          name: native-candidate-${{ matrix.variant }}
           path: ${{ runner.temp }}/frontier/native
           retention-days: 14
           if-no-files-found: error
 
   benchmark:
-    name: native / ${{ matrix.task }}
+    name: ${{ matrix.trial }} / ${{ matrix.task }}
     needs: [plan, build]
     strategy:
       fail-fast: false
@@ -150,7 +154,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: Simon-He95/best-agent
-          ref: ${{ inputs.source_sha }}
+          ref: ${{ matrix.sha }}
           ssh-key: ${{ secrets.SOURCE_SSH_KEY }}
           persist-credentials: false
           path: source
@@ -159,7 +163,7 @@ jobs:
           node-version-file: source/.nvmrc
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: native-candidate
+          name: native-candidate-${{ matrix.variant }}
           path: ${{ runner.temp }}/frontier/native
       - name: Pin the Harbor adapter independently of the Rust candidate
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -188,7 +192,7 @@ jobs:
           echo "FH_NATIVE_SHA256=$(sha256sum "$archive" | awk '{print $1}')" >> "$GITHUB_ENV"
       - name: Run the native headless candidate
         env:
-          SOURCE_SHA: ${{ inputs.source_sha }}
+          SOURCE_SHA: ${{ matrix.sha }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           FH_PROFILE: ${{ inputs.arm }}
           FH_TASKS: ${{ matrix.task }}
@@ -204,7 +208,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: score-${{ inputs.arm }}-${{ matrix.task }}
+          name: score-${{ matrix.trial }}-${{ matrix.task }}
           path: |
             ${{ runner.temp }}/frontier-native/report/profile.json
             ${{ runner.temp }}/frontier-native/report/summary.json
@@ -221,7 +225,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: diagnostics-${{ inputs.arm }}-${{ matrix.task }}
+          name: diagnostics-${{ matrix.trial }}-${{ matrix.task }}
           path: ${{ runner.temp }}/frontier-native/report/diagnostics.tar.gz.age
           retention-days: 14
           if-no-files-found: error

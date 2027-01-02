@@ -57,18 +57,13 @@ if not selected:
     selected = sorted(allowed) if scope == "board" else sorted(pilot)
 if len(selected) != len(set(selected)) or not set(selected) <= allowed:
     raise SystemExit("Select unique tasks from the allowed cohort")
+variants = [{'variant': 'base', 'sha': 'b900bfce5b9e5bb8e3b1a4780993892871294301'}, {'variant': 'prompt', 'sha': 'ae9424637b32507ba4b2ad35c1315faf706bb453'}, {'variant': 'timing', 'sha': '6b7ff5bb383ebb12e4c13da4add0fc43dc3bf69e'}]
 matrix = []
-for task in selected:
-    profiles = list(arms)
-    if len(profiles) == 2 and task in candidate_first:
-        profiles.reverse()
-    if os.environ.get("FH_REVERSE_ORDER") == "true":
-        profiles.reverse()
-    matrix.append({
-        "task": task,
-        "first": profiles[0],
-        "second": profiles[1] if len(profiles) > 1 else "",
-    })
+for repeat in range(3):
+    for index, task in enumerate(selected):
+        for j in range(3):
+            variant = variants[(index + repeat + j) % 3]
+            matrix.append(dict(**variant, task=task, trial=f"{variant['variant']}-{repeat + 1}"))
 with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
-    print("matrix=" + json.dumps({"include": matrix}, separators=(",", ":")), file=output)
-print(f"Scheduled {len(matrix)} task arms")
+    for key, rows in [("builds", variants), ("matrix", matrix)]:
+        print(key + "=" + json.dumps({"include": rows}, separators=(",", ":")), file=output)

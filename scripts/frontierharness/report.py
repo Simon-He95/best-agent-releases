@@ -29,8 +29,9 @@ tasks = {t["name"]: t for t in json.loads((root / "raw/tasks.json").read_text())
 
 # Hash the approved native CLI notices rather than publishing private prompt text.
 RECOVERY_PROMPTS = {
+    "038fdcf38494bd3c08eb9259ca6715aca920ff799f33d5d67f3679733a005463",
     "4c05512bbca205736913efd7b5b28bb28d0da479e9a960094eee013447eb2c44",  # CONTINUATION (0.0.49)
-    "a8c14973d96ca484f2a765a66b53a5c06b78eaa707b57aa11795b41654e508bd",  # CAPPED_CONTINUATION
+    "be03acdb39ac5287b1915b3c58b71c552200735d346e9e78dba14cc389cd0b83",  # CAPPED_CONTINUATION
     "c67ae34949250525f27d60dd14abf37bb388d206b58830b9d0f20c703943cb9a",  # WRAP_UP
 }
 COMPACT_NOTICE = "42bc4e606ce4ebea700e7aaef036aaa1eda74fcc52a4358489af18e790997c5d"

@@ -29,7 +29,7 @@ if (process.env.FH_RUNTIME === "native") {
     profile,
     source_sha: process.env.SOURCE_SHA,
     output_cap: arm.output_cap,
-    prompt_sha256: createHash("sha256").update(JSON.stringify(instruction)).digest("hex"),
+    prompt_sha256: arm.prompt_sha256 ?? createHash("sha256").update(JSON.stringify(instruction)).digest("hex"),
     ...(appended
       ? { append_instruction_sha256: createHash("sha256").update(JSON.stringify(appended)).digest("hex") }
       : {}),
@@ -59,6 +59,6 @@ writeFileSync(join(process.env.FH_ROOT, "report/profile.json"), JSON.stringify({
   profile,
   source_sha: process.env.SOURCE_SHA,
   output_cap: arm.output_cap,
-  prompt_sha256: createHash("sha256").update(JSON.stringify(instruction)).digest("hex"),
+  prompt_sha256: arm.prompt_sha256 ?? createHash("sha256").update(JSON.stringify(instruction)).digest("hex"),
   bundle_sha256: createHash("sha256").update(bundle).digest("hex"),
 }));

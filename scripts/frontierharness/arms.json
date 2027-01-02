@@ -124,6 +124,21 @@
     ],
     "tool_count": 4
   },
+  "guide-b900": {
+    "instructions_sha256": "9c33e6fd39ec7741ee2a24d497dff438108223423873d07c364ee37d6895879d",
+    "tools_sha256": "d80c6d65f45a840caf24adde920459aebfd3919a68c132e96d48251adee97188",
+    "instruction": "short.txt",
+    "output_cap": 32768,
+    "effort": "max",
+    "native_tools": [
+      "subagent",
+      "current_time",
+      "todowrite",
+      "pure-code-mode"
+    ],
+    "tool_count": 3,
+    "prompt_sha256": "e1fc79c007e0ba6e3923e98b795cab789e92485a3e64fb8214879c8ee1a39e9b"
+  },
   "guide-control": {
     "instructions_sha256": "dd641a7830e28749fc4e4ec3def2c85c5dfd8b2b6c850dbbe35b8374844d67d8",
     "tools_sha256": "b6a749f326f95b5c21fa9c0d8d4ea379c7eb8426141cc4606d1748bb0a061ad6",
